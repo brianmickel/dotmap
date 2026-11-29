@@ -170,6 +170,15 @@ def ciede2000(c1, c2):
     return math.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH))
 
 
+# Rendered dots, and those whose period mask has the shown period's bit (the ones not faded out).
+PRESENT_EXPR = (
+    '(() => { const d = window.dotmap, b = 2 ** d.bit;'
+    ' const q = f => window.map.queryRenderedFeatures(f ? {layers: ["dots"], filter: f} : {layers: ["dots"]}).length;'
+    ' return {layer: d.layer, period: d.period,'
+    ' rendered: q(), present: q(["==", ["%", ["floor", ["/", ["get", "m"], b]], 2], 1])}; })()'
+)
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -182,6 +191,7 @@ def check_viewer():
     worst = min((ciede2000(a, b), a, b) for i, a in enumerate(cols) for b in cols[i + 1:])
     need(worst[0] >= MIN_DELTA_E, f"race colours {worst[1]} and {worst[2]} differ by only {worst[0]:.1f} (CIEDE2000)")
     layers = sorted(p.name for p in BUILD.iterdir() if (p / "manifest.json").exists())
+    periods = {l: [p["id"] for p in load_manifest(l)["periods"]] for l in layers}
     port = free_port()
     server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "serve.py"), "--port", str(port)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -200,16 +210,21 @@ def check_viewer():
                 out = subprocess.run(
                     ["node", str(PEEK), "--cdp", "none", "--url", url, "--selector", "body[data-idle]",
                      "--shot", "viewport", "--timeout", "60000", "--out", str(ROOT / "data" / "acceptance"),
-                     "--expr", '({rendered: window.map.queryRenderedFeatures({layers:["dots"]}).length,'
-                               ' layer: window.dotmap && window.dotmap.layer, period: window.dotmap && window.dotmap.period})'],
+                     "--expr", PRESENT_EXPR],
                     capture_output=True, text=True, env=env, timeout=120)
                 rep = json.loads(out.stdout)
                 errs = [e["text"][:100] for e in rep.get("pageErrors", [])]
                 need(not errs, f"viewer {layer} t={t}: page errors {errs}")
                 val = (rep.get("expr") or {}).get("value") or {}
-                need(val.get("rendered", 0) > 0, f"viewer {layer} t={t}: no dots rendered ({rep.get('error') or val})")
                 need(val.get("layer") == layer, f"viewer {layer} t={t}: viewer reports layer {val.get('layer')}")
-                results.append(f"{layer}@{t}={val['rendered']}")
+                want = periods[layer][0 if t == "0" else -1]
+                need(val.get("period") == want, f"viewer {layer} t={t}: shows period {val.get('period')}, want {want}")
+                # Dots present in the shown period are the ones the fade leaves opaque.
+                need(val.get("present", 0) > 0, f"viewer {layer} t={t}: no dots of {want} rendered ({rep.get('error') or val})")
+                # Rendered also counts faded dots, so some must be absent from the shown period.
+                need(val["present"] < val["rendered"],
+                     f"viewer {layer} t={t}: all {val['rendered']} rendered dots are in {want}; no period is faded")
+                results.append(f"{layer}@{want}={val['present']}/{val['rendered']}")
         return f"min CIEDE2000 {worst[0]:.1f}; " + ", ".join(results)
     finally:
         server.terminate()
