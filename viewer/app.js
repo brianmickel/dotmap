@@ -114,6 +114,7 @@ function buildPanel() {
   el("notes").replaceChildren(...[
     "Dots are placed at random inside each area, within buildings where the area has room; they are not real locations.",
     "A dot present in two periods stays in the same place; dots that appear or disappear fade in or out.",
+    "One recent set of building footprints is used for every period, so earlier dots can sit in buildings built later.",
     "Below full zoom, dense areas show an even sample of dots.",
     ...m.notes,
   ].map(t => Object.assign(document.createElement("li"), { textContent: t })));
@@ -128,9 +129,15 @@ let loading = 0;
 async function loadLayer(id) {
   const request = ++loading;
   document.body.removeAttribute("data-idle");
-  const res = await fetch(new URL(`${id}/manifest.json`, BUILD));
-  if (!res.ok) throw new Error(`no manifest for layer ${id} (${res.status})`);
-  const manifest = await res.json();
+  let manifest;
+  try {
+    const res = await fetch(new URL(`${id}/manifest.json`, BUILD));
+    if (!res.ok) throw new Error(`no manifest for layer ${id} (${res.status})`);
+    manifest = await res.json();
+  } catch (err) {
+    if (request === loading) throw err;
+    return;  // the user has moved on to another layer, whose own load reports its own errors
+  }
   if (request !== loading) return;  // a later layer change won
   state.manifest = manifest;
   clearError();
