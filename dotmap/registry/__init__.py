@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 
 DIR = Path(__file__).parent
+GEOGRAPHIES = ("block", "block group")  # the finest areas an adapter can report
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Category:
 class Layer:
     id: str
     title: str
+    menu_order: int  # position in the viewer's layer menu
     unit: str
     unit_plural: str
     adapter: str
@@ -33,7 +35,6 @@ class Layer:
     categories: tuple[Category, ...]
     notes: tuple[str, ...] = ()
     period_span: int = 1  # years each period covers: 5 for ACS 5-year estimates
-    palette_note: str = ""
 
     @property
     def category_ids(self) -> list[str]:
@@ -52,6 +53,11 @@ def known() -> list[str]:
     return sorted(q.stem for q in DIR.glob("*.json"))
 
 
+def menu_rank(layer_id: str) -> tuple:
+    """Sort key for the viewer's layer menu; layers no longer in the registry go last."""
+    return (load(layer_id).menu_order, layer_id) if layer_id in known() else (float("inf"), layer_id)
+
+
 def load(layer: str) -> Layer:
     p = DIR / f"{layer}.json"
     if not p.exists():
@@ -65,6 +71,8 @@ def load(layer: str) -> Layer:
     fields = {k: d.pop(k) for k in list(d) if k in Layer.__dataclass_fields__}
     if d:
         raise ValueError(f"{p.name}: unknown fields {sorted(d)}")
+    if fields["geography"] not in GEOGRAPHIES:
+        raise ValueError(f"{p.name}: geography {fields['geography']!r} is not one of {GEOGRAPHIES}")
     fields["periods"] = tuple(fields["periods"])
     fields["notes"] = tuple(fields.get("notes", ()))
     return Layer(categories=cats, **fields)

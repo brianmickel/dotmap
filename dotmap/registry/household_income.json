@@ -1,6 +1,7 @@
 {
   "id": "household_income",
   "title": "Household income",
+  "menu_order": 2,
   "unit": "household",
   "unit_plural": "households",
   "adapter": "acs",
@@ -44,6 +45,5 @@
       "color": "#0e3d7e"
     }
   ],
-  "palette_note": "A single-hue ordinal ramp (blue steps 250, 400, 500, 600, 700), validated as ordinal: monotone lightness with gaps of at least 0.06. Areas blend toward the average income's shade.",
   "period_span": 5
 }

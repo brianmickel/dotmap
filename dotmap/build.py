@@ -21,9 +21,6 @@ from .dots import SEED, PeriodDots, merge, place_layer
 from .field import CELL
 from .states import State
 
-LAYER_ORDER = ["race_ethnicity", "household_income", "jobs_by_sector"]  # the viewer's layer menu
-
-
 def moe_summary(counts: Counts) -> dict:
     """For estimates: the median coefficient of variation per category, over areas with a non-zero estimate."""
     if counts.moe is None:
@@ -85,8 +82,7 @@ def write_index(st: State) -> Path:
     for m in sorted(root.glob("*/manifest.json")):
         d = json.loads(m.read_text())
         layers.append({"id": d["layer"], "title": d["title"], "periods": [p["id"] for p in d["periods"]]})
-    rank = {k: i for i, k in enumerate(LAYER_ORDER)}
-    layers.sort(key=lambda l: (rank.get(l["id"], len(rank)), l["id"]))
+    layers.sort(key=lambda l: registry.menu_rank(l["id"]))
     path = root / "index.json"
     path.write_text(json.dumps({"state": st.fips, "layers": layers}, indent=1))
     return path

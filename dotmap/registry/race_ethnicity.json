@@ -1,6 +1,7 @@
 {
   "id": "race_ethnicity",
   "title": "Race and ethnicity",
+  "menu_order": 1,
   "unit": "person",
   "unit_plural": "people",
   "adapter": "pl94171",
@@ -56,6 +57,5 @@
       "label": "Two or more races",
       "color": "#16c4f3"
     }
-  ],
-  "palette_note": "Validated with the dataviz palette validator (light mode, all pairs): colour-blind separation 12.1, normal-vision floor 15.3, min CIEDE2000 21.0; three colours are below 3:1 contrast on white, so the legend lists counts and the viewer offers a highlight mode."
+  ]
 }

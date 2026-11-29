@@ -1,6 +1,7 @@
 {
   "id": "jobs_by_sector",
   "title": "Jobs by sector",
+  "menu_order": 3,
   "unit": "job",
   "unit_plural": "jobs",
   "adapter": "lodes",

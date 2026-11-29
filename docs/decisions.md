@@ -157,4 +157,4 @@ Each entry gives the context, the decision, the options that lost, and the evide
 - The Census API: needs the owner's key.
 - Seven bands: no seven steps of one hue keep a visible lightness gap (the best is 0.045, against the validator's 0.06).
 
-**Evidence.** The ordinal palette check passes with five steps. Rhode Island's four releases hold 792 block groups each, with margins of error. The median coefficient of variation per band is recorded in the manifest.
+**Evidence.** The ordinal palette check passes with five steps (blue 250, 400, 500, 600 and 700: monotone lightness with gaps of at least 0.06). Where bands mix, dots blend toward the average income's shade. Rhode Island's four releases hold 792 block groups each, with margins of error. The median coefficient of variation per band is recorded in the manifest.
