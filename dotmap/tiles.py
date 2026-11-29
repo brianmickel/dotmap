@@ -30,8 +30,11 @@ MINZOOM, MAXZOOM = 4, 14  # MAXZOOM is the lowest full-detail zoom; dense areas 
 HIGHEST_FULL_ZOOM = 17
 SPLIT_ZOOM = 8
 MAX_FEATURES = 50_000  # per tile below full zoom; about 300 KB at the measured 5-7 bytes per dot
-MAX_FULL_FEATURES = 150_000  # per tile at full zoom, which keeps every dot; Tippecanoe failed at 400,000
-TIPPECANOE_FLAGS = ["-l", "dots", "-r1", "--no-feature-limit"]
+# Per tile at full zoom, which keeps every dot: 70,000 at up to 7 bytes a dot (5.0-5.6 measured) stays under
+# 500 KB. Tippecanoe's own size limit is off, because it meets an oversize tile by quietly coarsening every
+# coordinate in it; the caps here keep tiles small instead, and the acceptance gate checks their size.
+MAX_FULL_FEATURES = 70_000
+TIPPECANOE_FLAGS = ["-l", "dots", "-r1", "--no-feature-limit", "--no-tile-size-limit"]
 ATTRIBUTION = "U.S. Census Bureau; Microsoft building footprints"
 THIN_SALT = np.uint64(0x7417)
 
@@ -46,12 +49,12 @@ def full_zoom(x: np.ndarray, y: np.ndarray) -> int:
                      "the dots are denser than any tile can hold")
 
 
-def keep_fractions(x: np.ndarray, y: np.ndarray, maxzoom: int, max_features: int = MAX_FEATURES) -> dict[int, float]:
+def keep_fractions(x: np.ndarray, y: np.ndarray, maxzoom: int) -> dict[int, float]:
     """The share of dots kept at each zoom, so the densest tile fits; 1.0 at full zoom."""
     fractions = {maxzoom: 1.0}
     for z in range(maxzoom - 1, MINZOOM - 1, -1):
         _, counts = np.unique(tile_index(x, y, z), return_counts=True)
-        fractions[z] = min(fractions[z + 1], max_features / counts.max()) if counts.size else 1.0
+        fractions[z] = min(fractions[z + 1], MAX_FEATURES / counts.max()) if counts.size else 1.0
     return fractions
 
 
