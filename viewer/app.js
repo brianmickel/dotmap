@@ -11,8 +11,8 @@ const SECONDS_PER_STEP = 1.2;
 const el = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat("en-US");
 
-const state = { manifest: null, t: clamp(Number(params.get("t") || 0)), focus: params.get("focus"), raf: null };
-window.dotmap = { layer: null, period: null, t: state.t };
+const state = { manifest: null, t: clamp(Number(params.get("t") || 0)), focus: params.get("focus"), raf: null, shown: null };
+window.dotmap = { layer: null, period: null, bit: null, t: state.t };
 
 function clamp(t) { return Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)); }
 
@@ -28,8 +28,12 @@ function position(t) {
 // Bit k of the period mask, using only arithmetic (style expressions have no bitwise operators).
 const bit = k => ["%", ["floor", ["/", ["get", "m"], 2 ** k]], 2];
 
-function opacityExpr(t) {
-  const { i, j, f } = position(t);
+function focusIndex() {
+  return state.manifest.categories.findIndex(c => c.id === state.focus);
+}
+
+function opacityExpr() {
+  const { i, j, f } = position(state.t);
   const presence = i === j ? bit(i) : ["+", ["*", bit(i), 1 - f], ["*", bit(j), f]];
   const focus = focusIndex();
   const weight = focus < 0 ? 1 : ["case", ["==", ["get", "c"], focus], 1, 0.45];
@@ -42,43 +46,43 @@ function colorExpr() {
   return ["match", ["get", "c"], ...pairs, "#000000"];
 }
 
-function focusIndex() {
-  return state.manifest.categories.findIndex(c => c.id === state.focus);
-}
-
 function periodLabel(p) {
-  const span = state.manifest.period_span || 1;
+  const span = state.manifest.period_span;
   return span > 1 ? `${Number(p.id) - span + 1}–${p.id}` : p.id;
 }
 
-function shownPeriod(t) {
-  const { i, j, f } = position(t);
-  return state.manifest.periods[f < 0.5 ? i : j];
-}
-
-function render() {
+// Runs on every animation frame: only what depends on the time position.
+function renderTime() {
   const m = state.manifest;
-  if (!m || !map.getLayer("dots")) return;
-  map.setPaintProperty("dots", "circle-opacity", opacityExpr(state.t));
-  map.setPaintProperty("dots", "circle-color", colorExpr());
+  map.setPaintProperty("dots", "circle-opacity", opacityExpr());
   const { i, j, f } = position(state.t);
-  const shown = shownPeriod(state.t);
+  const bitShown = f < 0.5 ? i : j;
+  const shown = m.periods[bitShown];
   el("period").textContent = f > 0.02 && f < 0.98 ? `${periodLabel(m.periods[i])} → ${periodLabel(m.periods[j])}` : periodLabel(shown);
   el("time").value = Math.round(state.t * 1000);
-  el("time").setAttribute("aria-valuetext", periodLabel(shown));
+  if (shown !== state.shown) {
+    state.shown = shown;
+    el("time").setAttribute("aria-valuetext", periodLabel(shown));
+    for (const [k, li] of [...el("legend").children].entries()) {
+      li.querySelector(".count").textContent = fmt.format(shown.by_category[m.categories[k].id] || 0);
+    }
+  }
+  window.dotmap = { layer: m.layer, period: shown.id, bit: bitShown, t: state.t };
+}
+
+// Runs when the highlighted group changes.
+function renderStyle() {
+  map.setPaintProperty("dots", "circle-color", colorExpr());
   const focus = focusIndex();
   for (const [k, li] of [...el("legend").children].entries()) {
-    const c = m.categories[k];
-    li.querySelector(".count").textContent = fmt.format(shown.by_category[c.id] || 0);
     li.querySelector("button").setAttribute("aria-pressed", String(k === focus));
     li.classList.toggle("dimmed", focus >= 0 && k !== focus);
   }
   el("clear").hidden = focus < 0;
-  window.dotmap = { layer: m.layer, period: shown.id, t: state.t };
-  if (!state.raf) writeAddress();
+  renderTime();
 }
 
-// Not on every animation frame: Safari and Firefox throw after about 100 calls in a short window.
+// Called from user actions, never per frame: Safari and Firefox throw after about 100 calls in a short window.
 function writeAddress() {
   const q = new URLSearchParams({ layer: state.manifest.layer, t: state.t.toFixed(3) });
   if (state.focus) q.set("focus", state.focus);
@@ -86,7 +90,13 @@ function writeAddress() {
   history.replaceState(null, "", `?${q}${location.hash}`);
 }
 
-function buildLegend() {
+function setFocus(id) {
+  state.focus = id;
+  renderStyle();
+  writeAddress();
+}
+
+function buildPanel() {
   const m = state.manifest;
   el("legend").replaceChildren(...m.categories.map(c => {
     const li = document.createElement("li");
@@ -95,21 +105,22 @@ function buildLegend() {
     b.innerHTML = `<span class="swatch"></span><span class="label"></span><span class="count"></span>`;
     b.querySelector(".swatch").style.background = c.color;
     b.querySelector(".label").textContent = c.label;
-    b.addEventListener("click", () => { state.focus = state.focus === c.id ? null : c.id; render(); });
+    b.addEventListener("click", () => setFocus(state.focus === c.id ? null : c.id));
     li.append(b);
     return li;
   }));
+  state.shown = null;  // the new legend has no counts yet
   el("unit-line").textContent = `One dot per ${m.unit}. Select a group to highlight it.`;
   el("notes").replaceChildren(...[
     "Dots are placed at random inside each area, within buildings where the area has room; they are not real locations.",
     "A dot present in two periods stays in the same place; dots that appear or disappear fade in or out.",
-    "Below zoom 14, dense areas show an even sample of dots.",
+    "Below full zoom, dense areas show an even sample of dots.",
     ...m.notes,
   ].map(t => Object.assign(document.createElement("li"), { textContent: t })));
   // Label every period when they fit; otherwise the first, middle and last.
   const ps = m.periods;
-  const shown = ps.length <= 5 ? ps : [ps[0], ps[Math.floor((ps.length - 1) / 2)], ps[ps.length - 1]];
-  el("ticks").replaceChildren(...shown.map(p => Object.assign(document.createElement("span"), { textContent: periodLabel(p) })));
+  const ticks = ps.length <= 5 ? ps : [ps[0], ps[Math.floor((ps.length - 1) / 2)], ps[ps.length - 1]];
+  el("ticks").replaceChildren(...ticks.map(p => Object.assign(document.createElement("span"), { textContent: periodLabel(p) })));
 }
 
 let loading = 0;
@@ -133,15 +144,12 @@ async function loadLayer(id) {
   });
   map.addLayer({
     id: "dots", type: "circle", source: "dots", "source-layer": "dots",
-    paint: {
-      "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 4, 0.3, 8, 0.5, 12, 1, 14, 2, 16, 3.5],
-      "circle-color": colorExpr(),
-      "circle-opacity": opacityExpr(state.t),
-    },
+    paint: { "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 4, 0.3, 8, 0.5, 12, 1, 14, 2, 16, 3.5] },
   });
   el("layer").value = id;
-  buildLegend();
-  render();
+  buildPanel();
+  renderStyle();
+  writeAddress();
   map.once("idle", () => { if (request === loading) document.body.dataset.idle = "1"; });
 }
 
@@ -154,7 +162,7 @@ function play() {
   const step = now => {
     state.t = clamp(state.t + (now - last) / 1000 / (SECONDS_PER_STEP * steps));
     last = now;
-    render();
+    renderTime();
     state.raf = state.t < 1 ? requestAnimationFrame(step) : (stop(), null);
   };
   state.raf = requestAnimationFrame(step);
@@ -164,7 +172,17 @@ function stop() {
   if (state.raf) cancelAnimationFrame(state.raf);
   state.raf = null;
   el("play").textContent = "Play";
-  if (state.manifest) writeAddress();
+  writeAddress();
+}
+
+function showError(err) {
+  el("error").textContent = `Could not load the map: ${err.message}`;
+  el("error").hidden = false;
+}
+
+function clearError() {
+  el("error").hidden = true;
+  el("error").textContent = "";
 }
 
 const protocol = new pmtiles.Protocol();
@@ -177,21 +195,15 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 window.map = map;
 
-el("time").addEventListener("input", e => { stop(); state.t = clamp(e.target.value / 1000); render(); });
+el("time").addEventListener("input", e => {
+  if (state.raf) stop();
+  state.t = clamp(e.target.value / 1000);
+  renderTime();
+});
+el("time").addEventListener("change", writeAddress);
 el("play").addEventListener("click", play);
-el("clear").addEventListener("click", () => { state.focus = null; render(); });
-el("layer").addEventListener("change", e => { stop(); loadLayer(e.target.value).catch(showError); });
-
-function showError(err) {
-  const p = el("error");
-  p.textContent = `Could not load the map: ${err.message}`;
-  p.hidden = false;
-}
-
-function clearError() {
-  el("error").hidden = true;
-  el("error").textContent = "";
-}
+el("clear").addEventListener("click", () => setFocus(null));
+el("layer").addEventListener("change", e => { if (state.raf) stop(); loadLayer(e.target.value).catch(showError); });
 
 map.on("load", async () => {
   try {
