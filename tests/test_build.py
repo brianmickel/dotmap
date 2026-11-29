@@ -40,3 +40,13 @@ def test_full_zoom_rises_when_a_zoom_14_tile_would_overflow():
     assert tiles.full_zoom(x[:1000], y[:1000]) == tiles.MAXZOOM
     fr = tiles.keep_fractions(x, y, 15)
     assert fr[15] == 1.0 and max(fr) == 15
+
+
+def test_grid_counts_keep_categories_apart_beyond_sixteen():
+    from dotmap.stability import _grid_counts
+
+    # Under the old 4-bit packing, category 17 in one square collided with category 1 in the next.
+    x = np.array([0.0001, 0.0001])
+    y = np.array([0.0001, 0.0051])
+    counts = _grid_counts(x, y, np.array([17, 1]))
+    assert len(counts) == 2 and all(n == 1 for n in counts.values())

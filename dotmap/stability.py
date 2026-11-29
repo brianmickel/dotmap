@@ -19,11 +19,10 @@ GRID = 0.005
 
 
 def _grid_counts(x, y, cat):
-    gx = np.floor(x / GRID).astype(np.int64)
-    gy = np.floor(y / GRID).astype(np.int64)
-    k = (gx << np.int64(24)) ^ (gy << np.int64(4)) ^ cat.astype(np.int64)
-    u, n = np.unique(k, return_counts=True)
-    return dict(zip(u.tolist(), n.tolist()))
+    """(grid column, grid row, category) -> dots."""
+    cells = np.stack([np.floor(x / GRID).astype(np.int64), np.floor(y / GRID).astype(np.int64), cat.astype(np.int64)])
+    u, n = np.unique(cells, axis=1, return_counts=True)
+    return dict(zip(map(tuple, u.T.tolist()), n.tolist()))
 
 
 def unchanged_2020_blocks(st) -> dict[str, str]:
@@ -51,9 +50,8 @@ def unchanged_2020_blocks(st) -> dict[str, str]:
 
 def _area_cat_counts(d) -> dict:
     """(area id, category) -> dots, from one period's placed dots."""
-    k = d.geo.astype(np.int64) * 256 + d.cat.astype(np.int64)
-    u, n = np.unique(k, return_counts=True)
-    return {(d.geo_ids[int(v) // 256], int(v) % 256): int(c) for v, c in zip(u.tolist(), n.tolist())}
+    u, n = np.unique(np.stack([d.geo.astype(np.int64), d.cat.astype(np.int64)]), axis=1, return_counts=True)
+    return {(d.geo_ids[g], c): int(k) for (g, c), k in zip(u.T.tolist(), n.tolist())}
 
 
 def pair(a, b, unchanged: dict[str, str] | None = None) -> dict:
