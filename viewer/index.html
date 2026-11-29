@@ -11,22 +11,23 @@
 <body>
 <div id="map" role="region" aria-label="Dot map"></div>
 <aside id="panel" aria-label="Map controls">
+  <p id="error" role="alert" hidden></p>
   <label class="field">Layer
     <select id="layer"></select>
   </label>
   <div id="period-row">
     <output id="period" aria-live="polite"></output>
-    <button id="play" type="button" aria-pressed="false">Play</button>
+    <button id="play" type="button">Play</button>
   </div>
   <input id="time" type="range" min="0" max="1000" value="0" aria-label="Time">
   <div id="ticks" aria-hidden="true"></div>
   <p id="unit-line"></p>
   <ul id="legend" aria-label="Legend: select a group to highlight it"></ul>
   <button id="clear" type="button" hidden>Show all groups</button>
-  <details id="about">
-    <summary>About these dots</summary>
+  <section id="about" aria-labelledby="about-title">
+    <h2 id="about-title">About these dots</h2>
     <ul id="notes"></ul>
-  </details>
+  </section>
 </aside>
 <script type="module" src="app.js"></script>
 </body>

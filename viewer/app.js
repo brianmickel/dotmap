@@ -75,7 +75,12 @@ function render() {
   }
   el("clear").hidden = focus < 0;
   window.dotmap = { layer: m.layer, period: shown.id, t: state.t };
-  const q = new URLSearchParams({ layer: m.layer, t: state.t.toFixed(3) });
+  if (!state.raf) writeAddress();
+}
+
+// Not on every animation frame: Safari and Firefox throw after about 100 calls in a short window.
+function writeAddress() {
+  const q = new URLSearchParams({ layer: state.manifest.layer, t: state.t.toFixed(3) });
   if (state.focus) q.set("focus", state.focus);
   if (STATE !== "44") q.set("state", STATE);
   history.replaceState(null, "", `?${q}${location.hash}`);
@@ -107,11 +112,17 @@ function buildLegend() {
   el("ticks").replaceChildren(...shown.map(p => Object.assign(document.createElement("span"), { textContent: periodLabel(p) })));
 }
 
+let loading = 0;
+
 async function loadLayer(id) {
+  const request = ++loading;
   document.body.removeAttribute("data-idle");
   const res = await fetch(new URL(`${id}/manifest.json`, BUILD));
   if (!res.ok) throw new Error(`no manifest for layer ${id} (${res.status})`);
-  state.manifest = await res.json();
+  const manifest = await res.json();
+  if (request !== loading) return;  // a later layer change won
+  state.manifest = manifest;
+  clearError();
   if (state.focus && focusIndex() < 0) state.focus = null;
   if (map.getLayer("dots")) map.removeLayer("dots");
   if (map.getSource("dots")) map.removeSource("dots");
@@ -131,7 +142,7 @@ async function loadLayer(id) {
   el("layer").value = id;
   buildLegend();
   render();
-  map.once("idle", () => { document.body.dataset.idle = "1"; });
+  map.once("idle", () => { if (request === loading) document.body.dataset.idle = "1"; });
 }
 
 function play() {
@@ -140,7 +151,6 @@ function play() {
   const steps = Math.max(1, state.manifest.periods.length - 1);
   let last = performance.now();
   el("play").textContent = "Pause";
-  el("play").setAttribute("aria-pressed", "true");
   const step = now => {
     state.t = clamp(state.t + (now - last) / 1000 / (SECONDS_PER_STEP * steps));
     last = now;
@@ -154,7 +164,7 @@ function stop() {
   if (state.raf) cancelAnimationFrame(state.raf);
   state.raf = null;
   el("play").textContent = "Play";
-  el("play").setAttribute("aria-pressed", "false");
+  if (state.manifest) writeAddress();
 }
 
 const protocol = new pmtiles.Protocol();
@@ -173,9 +183,14 @@ el("clear").addEventListener("click", () => { state.focus = null; render(); });
 el("layer").addEventListener("change", e => { stop(); loadLayer(e.target.value).catch(showError); });
 
 function showError(err) {
-  const p = Object.assign(document.createElement("p"), { textContent: `Could not load the map: ${err.message}` });
-  p.setAttribute("role", "alert");
-  el("panel").prepend(p);
+  const p = el("error");
+  p.textContent = `Could not load the map: ${err.message}`;
+  p.hidden = false;
+}
+
+function clearError() {
+  el("error").hidden = true;
+  el("error").textContent = "";
 }
 
 map.on("load", async () => {
@@ -185,10 +200,9 @@ map.on("load", async () => {
     const index = await res.json();
     el("layer").replaceChildren(...index.layers.map(l => Object.assign(document.createElement("option"), { value: l.id, textContent: l.title })));
     const wanted = params.get("layer");
-    if (wanted && !index.layers.some(l => l.id === wanted)) {
-      showError(new Error(`this build has no layer "${wanted}"; showing ${index.layers[0].title} instead`));
-    }
-    await loadLayer(index.layers.some(l => l.id === wanted) ? wanted : index.layers[0].id);
+    const known = index.layers.some(l => l.id === wanted);
+    await loadLayer(known ? wanted : index.layers[0].id);
+    if (wanted && !known) showError(new Error(`this build has no layer "${wanted}"; showing ${index.layers[0].title} instead`));
   } catch (err) {
     showError(err);
   }
