@@ -4,21 +4,17 @@ Opens the viewer in the installed Google Chrome, waits for the map to settle, pr
 and records the interval between animation frames until playback ends. Reports the WebGL
 renderer, so a software-rendered result is never mistaken for a GPU one.
 
-Usage: uv run python scripts/framerate.py [--headed] [--port 8793]
+Usage: uv run python scripts/framerate.py [--headed]
 Writes data/perf/framerate.json and prints a table.
 """
 
 import json
-import socket
-import subprocess
 import sys
-import time
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from browser import chrome, open_viewer, served
 
 ROOT = Path(__file__).resolve().parents[1]
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 CASES = [
     ("race_ethnicity", 12, 41.824, -71.413),
     ("race_ethnicity", 14, 41.8095, -71.4245),
@@ -43,12 +39,6 @@ MEASURE = """async () => {
 }"""
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def summarise(frames):
     f = sorted(frames)
     pct = lambda q: f[min(len(f) - 1, int(q * len(f)))]
@@ -58,31 +48,19 @@ def summarise(frames):
 
 def main():
     headed = "--headed" in sys.argv
-    port = free_port()
-    server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "serve.py"), "--port", str(port)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     results = []
-    try:
-        time.sleep(1)
-        with sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=CHROME, headless=not headed,
-                                        args=["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"])
-            for layer, zoom, lat, lon in CASES:
-                page = browser.new_page(viewport={"width": 1440, "height": 900})
-                page.goto(f"http://127.0.0.1:{port}/viewer/?layer={layer}&t=0#{zoom}/{lat}/{lon}")
-                page.wait_for_selector("body[data-idle]", state="attached", timeout=90000)
-                loaded = page.evaluate("window.dotmap.layer")
-                if loaded != layer:
-                    raise RuntimeError(f"asked for {layer}, viewer loaded {loaded}; rebuild the layer index")
-                r = page.evaluate(MEASURE)
-                row = {"layer": layer, "zoom": zoom, "renderer": r["renderer"], "rendered_dots": r["rendered"],
-                       "playback_seconds": round(r["seconds"], 1), **summarise(r["frames"])}
-                results.append(row)
-                print(json.dumps(row), flush=True)
-                page.close()
-            browser.close()
-    finally:
-        server.terminate()
+    with served() as base, chrome(headless=not headed) as browser:
+        for layer, zoom, lat, lon in CASES:
+            page, _ = open_viewer(browser, f"{base}/viewer/?layer={layer}&t=0#{zoom}/{lat}/{lon}")
+            loaded = page.evaluate("window.dotmap.layer")
+            if loaded != layer:
+                raise RuntimeError(f"asked for {layer}, viewer loaded {loaded}; rebuild the layer index")
+            r = page.evaluate(MEASURE)
+            row = {"layer": layer, "zoom": zoom, "renderer": r["renderer"], "rendered_dots": r["rendered"],
+                   "playback_seconds": round(r["seconds"], 1), **summarise(r["frames"])}
+            results.append(row)
+            print(json.dumps(row), flush=True)
+            page.close()
     out = ROOT / "data" / "perf" / "framerate.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"headed": headed, "results": results}, indent=1))

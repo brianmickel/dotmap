@@ -51,11 +51,15 @@ def _file(st: State, year: str, name: str):
     return RAW / "pl94171" / year / name.format(a=st.abbr.lower())
 
 
-def fetch(st: State, year: str) -> None:
+def source_files(st: State, year: str) -> list:
+    """The year's PL 94-171 zips: one in 2010 and 2020, two in 2000."""
     y = YEARS[year]
-    for name in {y.geo_file, y.seg1_file}:
-        p = _file(st, year, name)
-        download(f"{CENSUS}/{y.folder}/{st.path_name}/{p.name}", p)
+    return [_file(st, year, name) for name in dict.fromkeys([y.geo_file, y.seg1_file])]
+
+
+def fetch(st: State, year: str) -> None:
+    for p in source_files(st, year):
+        download(f"{CENSUS}/{YEARS[year].folder}/{st.path_name}/{p.name}", p)
     tiger.fetch_blocks(st, year)
 
 

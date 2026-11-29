@@ -14,8 +14,13 @@ PUBLISHED = {"2000": (1_048_319, 90_820), "2010": (1_052_567, 130_655), "2020": 
 BLOCKS = {"2000": 21_023, "2010": 25_181, "2020": 25_649}
 
 
+def needs_year(needs, year):
+    needs(*pl94171.source_files(state("44"), year))
+
+
 @pytest.mark.parametrize("year", ["2000", "2010", "2020"])
-def test_rhode_island_totals_match_published(raw, year):
+def test_rhode_island_totals_match_published(needs, year):
+    needs_year(needs, year)
     c = pl94171.read(RACE, state("44"), year)
     total, hispanic = PUBLISHED[year]
     assert c.total == total
@@ -29,11 +34,13 @@ def test_every_registry_category_has_a_p2_field_and_every_year_has_blocks():
     assert set(pl94171.YEARS) == set(tiger.BLOCKS) >= set(RACE.periods)
 
 
-def test_columns_follow_registry_order(raw):
+def test_columns_follow_registry_order(needs):
+    needs_year(needs, "2020")
     assert pl94171.read(RACE, state("44"), "2020").categories == RACE.category_ids
 
 
-def test_count_table_round_trips(raw, tmp_path):
+def test_count_table_round_trips(needs, tmp_path):
+    needs_year(needs, "2010")
     c = pl94171.read(RACE, state("44"), "2010")
     c.write(tmp_path / "c.parquet")
     back = Counts.read(tmp_path / "c.parquet")

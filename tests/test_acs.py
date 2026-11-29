@@ -11,7 +11,8 @@ def test_income_bands_cover_b19001_and_match_registry():
     assert set(acs.GROUPS) == set(load("household_income").category_ids)
 
 
-def test_rhode_island_block_groups_have_estimates_and_margins(raw):
+def test_rhode_island_block_groups_have_estimates_and_margins(needs):
+    needs(acs.table_file("2024"))
     c = acs.read(load("household_income"), state("44"), "2024")
     assert len(c.geo_ids) == 792 and all(len(g) == 12 for g in c.geo_ids)
     assert c.moe is not None and (c.moe >= 0).all()

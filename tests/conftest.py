@@ -1,12 +1,15 @@
-import pytest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-RAW = ROOT / "data" / "raw"
+import pytest
+
+
+def _require(*paths):
+    """Skip the test unless every source file it reads has been downloaded."""
+    missing = [p for p in map(Path, paths) if not p.exists()]
+    if missing:
+        pytest.skip(f"{missing[0]} not downloaded; run `make fetch`")
 
 
 @pytest.fixture
-def raw():
-    if not RAW.exists():
-        pytest.skip("raw data not downloaded; run `make fetch`")
-    return RAW
+def needs():
+    return _require

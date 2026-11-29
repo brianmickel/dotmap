@@ -12,23 +12,18 @@ import csv
 import gzip
 import json
 import math
-import os
-import socket
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "data" / "build" / "44"
 RAW = ROOT / "data" / "raw"
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-PEEK = Path.home() / ".agents/skills/page-peek/scripts/peek.ts"
 
 # Published Rhode Island totals (Census Bureau, P1/P2 total population).
 RACE_TOTALS = {"2000": 1_048_319, "2010": 1_052_567, "2020": 1_097_379}
 STABILITY_FLOOR = 0.70
-MAX_Z14_TILE_BYTES = 500_000  # Tippecanoe's default cap; a tile at the cap may have dropped dots
+MAX_TILE_BYTES = 500_000  # a tile a browser can fetch and draw quickly; the build's dot caps aim below it
 MIN_DELTA_E = 20.0  # CIEDE2000 between any two race colours
 
 
@@ -49,17 +44,17 @@ def load_manifest(layer):
     return m
 
 
-def z14_max_tile(layer):
+def largest_tile(layer, full_zoom):
+    """The largest tile at any zoom; also checks that full-detail tiles exist."""
     from pmtiles.reader import MmapSource, Reader, all_tiles
 
-    biggest, n14 = 0, 0
+    biggest, at_full = 0, 0
     with open(BUILD / layer / "dots.pmtiles", "rb") as f:
         r = Reader(MmapSource(f))
         for (z, _, _), data in all_tiles(r.get_bytes):
-            if z == 14:
-                n14 += 1
-                biggest = max(biggest, len(data))
-    need(n14 > 0, f"{layer}: no zoom-14 tiles")
+            biggest = max(biggest, len(data))
+            at_full += z == full_zoom
+    need(at_full > 0, f"{layer}: no tiles at the full-detail zoom {full_zoom}")
     return biggest
 
 
@@ -71,8 +66,8 @@ def check_layer_common(layer, expected_totals):
         want = expected_totals[p["id"]]
         need(p["count_total"] == want, f"{layer} {p['id']}: count table total {p['count_total']:,}, source says {want:,}")
         need(p["dots"] == want, f"{layer} {p['id']}: {p['dots']:,} dots for {want:,} units")
-    big = z14_max_tile(layer)
-    need(big < MAX_Z14_TILE_BYTES, f"{layer}: largest zoom-14 tile is {big:,} bytes, at the drop cap")
+    big = largest_tile(layer, m["tiles"]["maxzoom"])
+    need(big < MAX_TILE_BYTES, f"{layer}: largest tile is {big:,} bytes, over {MAX_TILE_BYTES:,}")
     return m
 
 
@@ -179,55 +174,36 @@ PRESENT_EXPR = (
 )
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def check_viewer():
+    from browser import chrome, open_viewer, served
+
     m = load_manifest("race_ethnicity")
     cols = [c["color"] for c in m["categories"]]
     worst = min((ciede2000(a, b), a, b) for i, a in enumerate(cols) for b in cols[i + 1:])
     need(worst[0] >= MIN_DELTA_E, f"race colours {worst[1]} and {worst[2]} differ by only {worst[0]:.1f} (CIEDE2000)")
     layers = sorted(p.name for p in BUILD.iterdir() if (p / "manifest.json").exists())
     periods = {l: [p["id"] for p in load_manifest(l)["periods"]] for l in layers}
-    port = free_port()
-    server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "serve.py"), "--port", str(port)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        for _ in range(50):
-            try:
-                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
-                break
-            except OSError:
-                time.sleep(0.1)
-        results = []
+    shots = ROOT / "data" / "acceptance"
+    shots.mkdir(parents=True, exist_ok=True)
+    results = []
+    with served() as base, chrome() as browser:
         for layer in layers:
             for t in ("0", "1"):
-                url = f"http://127.0.0.1:{port}/viewer/?layer={layer}&t={t}#13/41.824/-71.413"
-                env = dict(os.environ, PAGE_PEEK_BROWSER=CHROME)
-                out = subprocess.run(
-                    ["node", str(PEEK), "--cdp", "none", "--url", url, "--selector", "body[data-idle]",
-                     "--shot", "viewport", "--timeout", "60000", "--out", str(ROOT / "data" / "acceptance"),
-                     "--expr", PRESENT_EXPR],
-                    capture_output=True, text=True, env=env, timeout=120)
-                rep = json.loads(out.stdout)
-                errs = [e["text"][:100] for e in rep.get("pageErrors", [])]
-                need(not errs, f"viewer {layer} t={t}: page errors {errs}")
-                val = (rep.get("expr") or {}).get("value") or {}
-                need(val.get("layer") == layer, f"viewer {layer} t={t}: viewer reports layer {val.get('layer')}")
+                page, errors = open_viewer(browser, f"{base}/viewer/?layer={layer}&t={t}#13/41.824/-71.413")
+                val = page.evaluate(PRESENT_EXPR)
+                page.screenshot(path=str(shots / f"{layer}-t{t}.png"))
+                page.close()
+                need(not errors, f"viewer {layer} t={t}: page errors {[e[:100] for e in errors]}")
+                need(val["layer"] == layer, f"viewer {layer} t={t}: viewer reports layer {val['layer']}")
                 want = periods[layer][0 if t == "0" else -1]
-                need(val.get("period") == want, f"viewer {layer} t={t}: shows period {val.get('period')}, want {want}")
+                need(val["period"] == want, f"viewer {layer} t={t}: shows period {val['period']}, want {want}")
                 # Dots present in the shown period are the ones the fade leaves opaque.
-                need(val.get("present", 0) > 0, f"viewer {layer} t={t}: no dots of {want} rendered ({rep.get('error') or val})")
+                need(val["present"] > 0, f"viewer {layer} t={t}: no dots of {want} rendered ({val})")
                 # Rendered also counts faded dots, so some must be absent from the shown period.
                 need(val["present"] < val["rendered"],
                      f"viewer {layer} t={t}: all {val['rendered']} rendered dots are in {want}; no period is faded")
                 results.append(f"{layer}@{want}={val['present']}/{val['rendered']}")
-        return f"min CIEDE2000 {worst[0]:.1f}; " + ", ".join(results)
-    finally:
-        server.terminate()
+    return f"min CIEDE2000 {worst[0]:.1f}; " + ", ".join(results)
 
 
 def check_tests():
