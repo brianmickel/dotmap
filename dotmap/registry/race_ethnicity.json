@@ -1,0 +1,24 @@
+{
+  "id": "race_ethnicity",
+  "title": "Race and ethnicity",
+  "unit": "person",
+  "unit_plural": "people",
+  "adapter": "pl94171",
+  "periods": ["2000", "2010", "2020"],
+  "geography": "block",
+  "notes": [
+    "Groups are Hispanic or Latino of any race, then non-Hispanic people by single race, then non-Hispanic people of two or more races (table P2).",
+    "The Census Bureau advises caution when comparing race data across 2010 and 2020, because the question and its coding changed.",
+    "2020 block counts include deliberate privacy noise."
+  ],
+  "categories": [
+    {"id": "hispanic", "label": "Hispanic or Latino", "color": "#E69F00"},
+    {"id": "white", "label": "White", "color": "#0072B2"},
+    {"id": "black", "label": "Black", "color": "#009E73"},
+    {"id": "aian", "label": "American Indian and Alaska Native", "color": "#CC79A7"},
+    {"id": "asian", "label": "Asian", "color": "#D55E00"},
+    {"id": "nhpi", "label": "Native Hawaiian and Pacific Islander", "color": "#F0E442"},
+    {"id": "other", "label": "Some other race", "color": "#999999"},
+    {"id": "two_plus", "label": "Two or more races", "color": "#56B4E9"}
+  ]
+}
