@@ -9,9 +9,11 @@ import io
 import zipfile
 
 import numpy as np
+import pyogrio
+import shapely
 
 from ..counts import Counts
-from ..fetch import pl94171_files
+from ..fetch import fetch_pl94171, fetch_tabblock, pl94171_files, tabblock_file
 from ..states import State
 
 CATEGORIES = ["hispanic", "white", "black", "aian", "asian", "nhpi", "other", "two_plus"]
@@ -82,3 +84,18 @@ def read(st: State, year: str) -> Counts:
     matrix = np.array(rows, dtype=np.int64)
     return Counts("race_ethnicity", "person", year, f"tabblock{year}", "PL94-171:P2",
                   CATEGORIES, geo_ids, matrix)
+
+
+GEOID_FIELD = {"2000": "BLKIDFP00", "2010": "GEOID10", "2020": "GEOID20"}
+
+
+def fetch(st: State, year: str) -> None:
+    fetch_pl94171(st, year)
+    fetch_tabblock(st, year)
+
+
+def geometry(st: State, year: str) -> dict:
+    """Block GEOID -> polygon, in longitude and latitude."""
+    path = f"/vsizip/{tabblock_file(st, year)}"
+    _, _, wkb, fields = pyogrio.raw.read(path, columns=[GEOID_FIELD[year]])
+    return dict(zip(fields[0], shapely.from_wkb(wkb)))

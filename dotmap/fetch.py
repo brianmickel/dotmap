@@ -71,6 +71,14 @@ def fetch_tabblock(st: State, year: str) -> Path:
     return download(url, p)
 
 
+def state_bounds(st: State) -> tuple[float, float, float, float]:
+    """The state's extent, from its 2020 block file."""
+    import pyogrio
+
+    info = pyogrio.read_info(f"/vsizip/{fetch_tabblock(st, '2020')}")
+    return tuple(float(v) for v in info["total_bounds"])
+
+
 def relationship_file(st: State) -> Path:
     return RAW / "tiger" / "rel" / "t10t20" / f"TAB2010_TAB2020_ST{st.fips}.zip"
 
