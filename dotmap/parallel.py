@@ -26,16 +26,30 @@ from .states import state
 SPLIT_ZOOM = 8
 
 
-def _place_county(args):
-    fips, layer, county, use_buildings, counts_dir = args
+_worker = {}
+
+
+def _init_worker(fips, layer, use_buildings, counts_dir):
+    """Load the state's buildings, counts and geometry once per worker process, not per county."""
     st, reg = state(fips), registry.load(layer)
     ad = adapter(reg)
-    buildings = Buildings(load_buildings(st)) if use_buildings else NoBuildings()
-    out = []
+    geoms = {}
     for period in reg["periods"]:
         counts = Counts.read(Path(counts_dir) / f"{period}.parquet")
+        if counts.geo_vintage not in geoms:
+            geoms[counts.geo_vintage] = ad.geometry(st, period)
+        _worker[period] = (counts, geoms[counts.geo_vintage])
+    _worker["reg"] = reg
+    _worker["buildings"] = Buildings(load_buildings(st)) if use_buildings else NoBuildings()
+
+
+def _place_county(county):
+    reg, buildings = _worker["reg"], _worker["buildings"]
+    out = []
+    for period in reg["periods"]:
+        counts, geoms = _worker[period]
         only = {g for g in counts.geo_ids if g[2:5] == county}
-        out.append(place_period(counts, ad.geometry(st, period), buildings, reg, only_geo=only))
+        out.append(place_period(counts, geoms, buildings, reg, only_geo=only))
     return county, out
 
 
@@ -43,9 +57,11 @@ def place_parallel(fips: str, layer: str, counts_dir: Path, workers: int, use_bu
     """Per-period dots for the whole state, placed county by county in worker processes."""
     reg = registry.load(layer)
     counties = sorted({g[2:5] for p in reg["periods"] for g in Counts.read(counts_dir / f"{p}.parquet").geo_ids})
-    jobs = [(fips, layer, c, use_buildings, str(counts_dir)) for c in counties]
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        parts = dict(pool.map(_place_county, jobs))
+    if use_buildings:
+        load_buildings(state(fips))  # fill the cache once, before the workers read it
+    init = (fips, layer, use_buildings, str(counts_dir))
+    with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=init) as pool:
+        parts = dict(pool.map(_place_county, counties))
     periods = []
     for i, period in enumerate(reg["periods"]):
         ps = [parts[c][i] for c in counties]
@@ -61,9 +77,9 @@ def _tile_part(args):
 
 
 def tile_parallel(table: pa.Table, out: Path, reg: dict, workers: int) -> dict:
+    """Tile the dots in parts split by zoom-8 tile, then join; identical to tiles.build."""
+    maxzoom, fractions, mz = tiles.plan(table)
     x, y = table.column("x").to_numpy(), table.column("y").to_numpy()
-    fractions = tiles.keep_fractions(x, y)
-    mz = tiles.minzooms(table.column("key").to_numpy(), fractions)
     part = tiles.tile_index(x, y, SPLIT_ZOOM)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -72,13 +88,13 @@ def tile_parallel(table: pa.Table, out: Path, reg: dict, workers: int) -> dict:
             sel = part == k
             src = tmp / f"p{k}.geojsonseq"
             tiles.write_geojsonseq(table.filter(pa.array(sel)), mz[sel], src)
-            jobs.append((str(src), str(tmp / f"p{k}.pmtiles"), reg["title"], SPLIT_ZOOM, tiles.MAXZOOM))
+            jobs.append((str(src), str(tmp / f"p{k}.pmtiles"), reg["title"], SPLIT_ZOOM, maxzoom))
         # Tile the low-zoom dots to full zoom too, because Tippecanoe rounds coordinates to the run's
         # maximum zoom; then keep only zooms below SPLIT_ZOOM from that run.
         low = mz < SPLIT_ZOOM
         src = tmp / "low.geojsonseq"
         tiles.write_geojsonseq(table.filter(pa.array(low)), mz[low], src)
-        jobs.append((str(src), str(tmp / "low_full.pmtiles"), reg["title"], tiles.MINZOOM, tiles.MAXZOOM))
+        jobs.append((str(src), str(tmp / "low_full.pmtiles"), reg["title"], tiles.MINZOOM, maxzoom))
         with ProcessPoolExecutor(max_workers=workers) as pool:
             outs = list(pool.map(_tile_part, jobs))
         low_only = tmp / "low.pmtiles"
@@ -88,10 +104,7 @@ def tile_parallel(table: pa.Table, out: Path, reg: dict, workers: int) -> dict:
         subprocess.run(["tile-join", "-q", "-f", "--no-tile-size-limit", "-o", str(joined), *outs], check=True)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(joined, out)
-    facts = tiles.tile_stats(out)
-    facts["keep_fraction_by_zoom"] = {str(z): round(float(f), 6) for z, f in sorted(fractions.items())}
-    facts["parts"] = len(jobs)
-    return facts
+    return tiles.tile_stats(out, fractions, parts=len(jobs))
 
 
 def build_parallel(fips: str, layer: str, counts_dir: Path, out_dir: Path, workers: int = 4, log=print) -> dict:

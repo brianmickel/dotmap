@@ -34,7 +34,9 @@ def load_buildings(st: State) -> np.ndarray:
     geoms = np.concatenate(parts)
     geoms = geoms[~shapely.is_empty(geoms) & shapely.is_valid(geoms)]
     CACHE.mkdir(parents=True, exist_ok=True)
-    np.save(cache, shapely.to_wkb(geoms), allow_pickle=True)
+    part = cache.with_suffix(".part.npy")
+    np.save(part, shapely.to_wkb(geoms), allow_pickle=True)
+    part.replace(cache)
     return geoms
 
 

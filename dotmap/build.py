@@ -49,6 +49,8 @@ def place_period(counts: Counts, geoms: dict, buildings, reg: dict, only_geo: se
     cat_ids = [c["id"] for c in reg["categories"]]
     if counts.categories != cat_ids:
         raise ValueError(f"{counts.period}: count categories {counts.categories} differ from registry {cat_ids}")
+    if (counts.layer, counts.unit) != (reg["id"], reg["unit"]):
+        raise ValueError(f"{counts.period}: counts are {counts.layer}/{counts.unit}, registry is {reg['id']}/{reg['unit']}")
     streams = [stream_id(reg["id"], c) for c in cat_ids]
     xs, ys, cs, ks, gs = [], [], [], [], []
     masked = 0
@@ -120,10 +122,12 @@ def build_layer(st: State, layer: str, use_buildings: bool = True, log=print, wo
         log(f"{layer}: placed {len(periods)} periods in {time.time() - t:.0f}s with {workers} workers")
     else:
         buildings = Buildings(load_buildings(st)) if use_buildings else NoBuildings()
-        periods, seconds = [], {}
+        periods, seconds, geoms = [], {}, {}
         for period, counts in counts_by_period.items():
             t = time.time()
-            periods.append(place_period(counts, ad.geometry(st, period), buildings, reg))
+            if counts.geo_vintage not in geoms:  # the jobs layer reuses one block file for 23 years
+                geoms[counts.geo_vintage] = ad.geometry(st, period)
+            periods.append(place_period(counts, geoms[counts.geo_vintage], buildings, reg))
             seconds[period] = round(time.time() - t, 1)
             log(f"{layer} {period}: {periods[-1].x.size:,} dots in {seconds[period]}s")
     period_meta = []
@@ -144,7 +148,7 @@ def build_layer(st: State, layer: str, use_buildings: bool = True, log=print, wo
 
         tile_facts = tile_parallel(table, out / "dots.pmtiles", reg, workers)
     else:
-        tile_facts = tiles.build(table, out / "dots.pmtiles", reg, log=log)
+        tile_facts = tiles.build(table, out / "dots.pmtiles", reg)
     manifest = {
         "layer": layer, "title": reg["title"], "unit": reg["unit"], "unit_plural": reg["unit_plural"],
         "state": st.fips, "period_span": reg.get("period_span", 1), "periods": period_meta,
