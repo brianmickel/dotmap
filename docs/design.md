@@ -1,8 +1,8 @@
 # Dotmap: an animated, multi-variable census dot map
 
-**Status:** Draft · **Date:** 2026-11-28 · **Owner:** the user · **Approvers:** none named yet
+**Status:** Draft; built for Rhode Island (three layers) · **Date:** 2026-11-29 · **Owner:** the user · **Approvers:** none named yet
 **Built on:** [precedent: the original map](research/2026-11-28-racial-dot-map.md) · [precedent: the bigger build](research/2026-11-28-animated-multi-variable-dot-map.md) · [Rhode Island prototype](spike-rhode-island.md)
-**Supporting docs:** [data sources](data-sources.md) · [decisions](decisions.md) · [cost model](cost-model.md)
+**Supporting docs:** [data sources](data-sources.md) · [decisions](decisions.md) · [cost model](cost-model.md) · [performance](perf.md)
 
 ## Summary
 
@@ -10,7 +10,7 @@ Dotmap draws one dot per person, household or job, places each dot inside the sm
 
 Three parts are new; the rest is assembled from existing tools.
 
-- **Stable placement.** Every possible dot location comes from one fixed random field shared by all years, so a dot that exists in two years sits in the same place in both. In the Rhode Island prototype, 75% of 2020 dots sit exactly where a 2010 dot of the same group sat. That is 88% of the most that could, given how the counts changed. Reseeding each year, the usual approach, keeps 1 dot in 1.1 million.
+- **Stable placement.** Every possible dot location comes from one fixed random field shared by all years, so a dot that exists in two years sits in the same place in both. In Rhode Island, 75% of 2020 dots sit exactly where a 2010 dot of the same group sat, and 79% of 2010 dots where a 2000 dot sat. In blocks whose boundaries did not change, placement reaches 99.9% of the most that could stay, so the remaining loss is real change in the counts. Reseeding each year, the usual approach, keeps 1 dot in 1.1 million.
 - **One count table for every source.** Every dataset is reduced to rows of *(place, period, variable, category, count)*. Dots, tiles and the legend are all derived from it.
 - **One tile file per layer, with a year mask on each dot.** Each distinct dot is stored once with a bit for each year it appears in. The browser fades dots in and out as the year changes, from a single static file.
 
@@ -18,12 +18,17 @@ Serving is static files on object storage. At the prototype's measured density, 
 
 ## Open issues
 
-1. **Multiracial and "some other race" colours.** The prototype's light blue for "two or more races" is hard to tell from the blue for "White" ([prototype screenshots](spike-rhode-island.md#screenshots)). This is the failure that retired the original map. Needs a palette, and probably a "highlight one group" mode, before any public release.
-2. **Where the last 12% of stability goes.** 74.9% of 2020 dots keep a 2010 position, against a ceiling of 85% to 88% by our yardstick. The building mask is not the cause: without it, stability falls to 71.4% ([prototype](spike-rhode-island.md#stability-results)), because buildings stay put when block lines move. The likely causes are changed block boundaries and a yardstick that overstates the ceiling. Untested `[?]`: measure stability separately for blocks the 2010-2020 relationship file marks as unchanged.
-3. **National tile build time.** Tippecanoe took 111 s for 1.33 million dots on one core. Scaled up, a single national build of the race layer takes 12 to 15 hours. A per-state build merged with `tile-join` needs its low zooms rebuilt from a national sample ([cost model](cost-model.md#build-time)).
-4. **Future Census data.** Commerce order DAO 216-26 (June 2026) bans noise infusion, and the Bureau will rely on coarsening and suppression. 2030 block data may be coarser or partly withheld. The count table must accept suppressed cells, and the map must show them as unknown, not as zero.
-5. **ACS estimates as dots.** ACS block-group figures are estimates with margins of error. Open: show them only from a minimum zoom, merge high-error categories, or both.
-6. **The licence for the renderer upgrade.** deepscatter, the best fit for GPU transitions, is licensed for non-commercial use only. Decide whether the project will ever be commercial before adopting it.
+1. **Fade is not checked by the gate.** The acceptance gate's browser check counts dots that have faded to zero opacity as rendered, so it proves each layer loads and draws, not that the fade is right. The fade has been checked by eye on screenshots. A pixel comparison between two periods would close this.
+2. **Building masks for dense workplaces.** Jobs use the same rule as people (5 m² of building per unit), so a hospital with 10,000 jobs fails it and fills its whole block. The threshold should be a per-layer setting in the registry.
+3. **Future Census data.** Commerce order DAO 216-26 (June 2026) bans noise infusion, and the Bureau will rely on coarsening and suppression. 2030 block data may be coarser or partly withheld. The count table already holds suppressed cells as null; the viewer does not yet draw them as unknown.
+4. **ACS estimates as dots.** ACS block-group figures are estimates; the manifest records each band's median coefficient of variation, but the viewer does not yet use it (for example, to require a minimum zoom for high-error bands).
+5. **1990 and the historic county layer.** Both need NHGIS extracts, which need the owner's free NHGIS account.
+6. **The licence for a renderer upgrade.** MapLibre holds 60 frames per second during playback ([performance](perf.md)), so no upgrade is needed yet. If one is, deepscatter is licensed for non-commercial use only.
+
+Resolved since the first draft:
+- **The multiracial palette:** a validated palette and a highlight mode ([D10](decisions.md#d10-a-validated-eight-colour-palette-plus-a-highlight-mode-for-the-race-layer)).
+- **Where the stability gap goes:** it is real change, not placement (see below).
+- **Seams in a split national build:** thinning by each dot's own value ([D9](decisions.md#d9-thin-dots-below-full-zoom-by-each-dots-own-random-value-one-fraction-per-zoom)).
 
 ## Context and problem
 
@@ -124,32 +129,35 @@ Why this is stable:
 
 Because stability comes from the field, **counts do not need harmonising to place dots**. Each year is placed in its own native boundaries. Crosswalks (NHGIS) are needed only for change statistics, not for the map.
 
-Measured in Rhode Island, 2010 to 2020 ([prototype](spike-rhode-island.md#stability-results)):
+Measured in Rhode Island (`data/build/44/race_ethnicity/manifest.json`, and the [prototype](spike-rhode-island.md#stability-results) for the reseeding baseline):
 
-| Method | 2020 dots at a 2010 position | Share of the possible maximum |
+| Method and periods | Later-period dots at an earlier position | Share of the grid ceiling |
 |---|---|---|
-| Reseed each year (usual) | 1 of 1,097,379 | 0.0% |
-| Shared random field (this design) | 822,068 of 1,097,379 (74.9%) | 87.8% |
+| Reseed each year (usual), 2010 to 2020 | 1 of 1,097,379 | 0.0% |
+| Shared random field, 2000 to 2010 | 829,918 of 1,052,567 (78.9%) | 90.4% |
+| Shared random field, 2010 to 2020 | 822,155 of 1,097,379 (74.9%) | 87.9% |
 
-The "possible maximum" is the sum, over 0.005° grid squares and groups, of the smaller of the two years' counts.
+The grid ceiling is the sum, over 0.005° squares and groups, of the smaller of the two periods' counts; it overstates the true maximum.
+
+**The exact test.** The Census Bureau's relationship file identifies the 12,921 blocks that are the same land in 2010 and 2020. 10,729 of them were renumbered, so they must be joined by the file's pairs, not by GEOID. For those blocks, at most the smaller of the two years' counts per group can stay put: 77.24% of their 2020 residents. Placement keeps 77.18%, which is 99.93% of that ceiling. Where boundaries hold, the method loses nothing; the rest of the gap is real population change and 2020's privacy noise. Blocks whose boundaries changed keep 72.5%.
 
 ### Layers, categories and units
 
-A layer is one variable family with one unit. The first layers:
+A layer is one variable family with one unit. Built and planned:
 
-| Layer | Unit | Categories | Source and table | Periods | Finest area |
-|---|---|---|---|---|---|
-| `race_ethnicity` | person | Hispanic; non-Hispanic White, Black, AIAN, Asian, NHPI, other, two or more | PL 94-171 P2, NHGIS for 1990 and 2000 | 1990, 2000, 2010, 2020 | block |
-| `race_ethnicity_historic` | person | As far as each census allows | NHGIS county tables | 1790 to 1980 | county |
-| `group_quarters` | person | Institutional, non-institutional | PL 94-171 P5 | 2010, 2020 | block |
-| `household_income` | household | ACS income bands | ACS 5-year B19001 | 2009 to 2024 | block group |
-| `jobs_by_sector` | job | LODES industry groups | LODES WAC | per LODES version | block |
+| Layer | Status | Unit | Categories | Source and table | Periods | Finest area |
+|---|---|---|---|---|---|---|
+| `race_ethnicity` | Built | person | Hispanic; non-Hispanic White, Black, AIAN, Asian, NHPI, other, two or more | PL 94-171 P2 | 2000, 2010, 2020 (1990 needs NHGIS) | block |
+| `household_income` | Built | household | Five bands from under $25,000 to $200,000 or more | ACS 5-year B19001, table-based summary files | 2017-2021 to 2020-2024 | block group |
+| `jobs_by_sector` | Built | job | Eight sector groups of the 20 NAICS sectors | LODES 8 WAC | every year 2002 to 2024 | block |
+| `race_ethnicity_historic` | Planned | person | As far as each census allows | NHGIS county tables | 1790 to 1980 | county |
+| `group_quarters` | Planned | person | Institutional, non-institutional | PL 94-171 P5 | 2000, 2010, 2020 | block |
 
 Notes:
 
 - `group_quarters` lets the map explain prisons and dormitories (the original map's "little green boxes") instead of leaving readers to guess.
 - The two race layers meet at 1990. The viewer switches between them with a visible change of regime, because county dots cannot be compared with block dots.
-- Category lists come from a registry file per layer: id, label, colour, source column, and the period range each category exists in. Census race categories changed over the decades, and the registry records that.
+- Category lists come from a registry file per layer: id, label, colour and notes. Which source columns sum into each category is the adapter's job, because it depends on the source's file layout; the build checks that the adapter's categories match the registry's, in order. Census race categories changed over the decades; a per-category period range in the registry is planned for the 1990 layer.
 
 ### Tiles and time encoding
 
@@ -158,9 +166,9 @@ Each layer becomes one PMTiles file with one vector layer named `dots`. Each fea
 - `c`: category index into the layer registry;
 - `m`: a 32-bit mask, where bit *i* means the dot exists in the *i*-th period listed in the file's metadata.
 
-32 bits cover 4 decennial periods, or 16 ACS vintages, with room to spare.
+32 bits cover 4 decennial periods, 16 ACS vintages, or the 23 LODES years.
 
-Measured on the Rhode Island race layer (two periods):
+Measured in the prototype, on the Rhode Island race layer with two periods:
 
 | Encoding | Features | z14 bytes | Total bytes |
 |---|---|---|---|
@@ -169,18 +177,25 @@ Measured on the Rhode Island race layer (two periods):
 
 At zoom 14 the mask saves 26%. Below zoom 14, both encodings hit Tippecanoe's tile-size cap and are thinned to about the same size, so the overall saving is 9%. The gain grows with the number of periods, because a dot present in four years is stored once instead of four times.
 
-Tippecanoe settings: zoom 4 to 14, `-r1 --drop-fraction-as-needed --extend-zooms-if-still-dropping`. Below full zoom, a uniform fraction of dots is dropped, so colour proportions hold; a legend note must say that low zooms show a sample.
+The jobs layer shows how far this goes: 23 years and 10.6 million job-years become 1.38 million distinct dots.
+
+**Thinning below full zoom** is decided by the pipeline, not Tippecanoe ([D9](decisions.md#d9-thin-dots-below-full-zoom-by-each-dots-own-random-value-one-fraction-per-zoom)):
+- every dot gets a uniform value hashed from its key;
+- zoom *z* keeps the dots whose value is below a fraction chosen so the densest tile holds at most 50,000 dots;
+- each dot's lowest zoom is passed to Tippecanoe as `minzoom`, with `-r1 --no-feature-limit` and no dropping of its own.
+
+Colour proportions hold at every zoom, the same dots show at a zoom in every period, and a split build gives identical tiles. On the race layer this cut the largest tile from 480 KB to 244 KB and the file from 21.8 MB to 15.0 MB. The viewer notes that low zooms show a sample.
 
 ### Viewer
 
-The first viewer is plain MapLibre GL JS 6 with the PMTiles protocol, verified in Chrome 158:
+The viewer (`viewer/`) is plain MapLibre GL JS 6 with the PMTiles protocol. It reads everything from the build's `index.json` and each layer's manifest, so it holds nothing layer-specific.
 
-- A circle layer coloured by `c`, with an OpenFreeMap basemap (free, no request limits).
-- Animation drives `circle-opacity` from a time value *t* between two periods. Dots present in both stay opaque; dots in only the earlier period fade out as *t* rises; dots in only the later one fade in. This follows the change-blindness finding that in-between frames help readers notice change.
-- Controls: a period slider with play and pause, a layer switcher, a legend that shows only the categories that exist in the current period, and a "highlight one category" mode that greys out the others.
-- Always-visible notes: dots are randomly placed within an area; 2020 counts include privacy noise; low zooms show a sample.
-
-Upgrade path, if per-frame expression updates prove too slow on dense views: deck.gl with `DataFilterExtension`, which filters on the GPU and accepts Arrow columns in 9.4. deepscatter is the alternative but is licensed for non-commercial use only (open issue 6).
+- **Fading.** Style expressions have no bitwise operators, so bit *i* of the mask is read as `floor(m / 2^i) % 2`. Between periods *i* and *i+1*, a dot's opacity is `bit_i × (1 − f) + bit_{i+1} × f`. Dots present in both stay opaque, and the rest fade in or out. One expression changes per frame and tiles never reload. This follows the change-blindness finding that in-between frames help readers notice change.
+- **Controls.** A layer menu, a timeline with play and pause, and period labels (ACS releases show as five-year spans). The legend shows each group's count in the period on screen; selecting a group highlights it and greys the rest.
+- **Address.** The address keeps the layer, time and highlighted group, so a view can be shared.
+- **Notes.** Notes from the manifest are shown, including that dots are placed at random within an area and that low zooms show a sample.
+- **Errors.** A requested layer missing from the build is reported, not silently replaced.
+- **Performance.** Playback holds 60 frames per second with up to 207,000 dots in view on an Apple M4 Max ([performance](perf.md)). Slower GPUs are untested.
 
 ### Hosting
 
@@ -190,6 +205,15 @@ Upgrade path, if per-frame expression updates prove too slow on dense views: dec
 - No Mapbox: it bills per map load.
 
 Costs are in the [cost model](cost-model.md).
+
+### National build
+
+A national build splits the work two ways, and both splits give exactly the output of a single process (`scripts/merge_check.py`; `dotmap build --workers N`):
+
+- **Placement by county.** Each area's dots depend only on that area and the shared field, so counties are placed in separate processes and concatenated. The merged dots match a single build exactly: same keys, positions, groups and period masks.
+- **Tiling by zoom-8 tile.** Every tile from zoom 8 to 14 lies inside one zoom-8 tile, so the parts never share a tile. Zooms 4 to 7 are tiled once from the few dots shown there. That run also goes to zoom 14 and keeps only zooms 4 to 7, because Tippecanoe rounds coordinates to the run's maximum zoom. Thinning fractions are computed once from all dots, so every part thins identically. `tile-join` merges the parts.
+
+Nationally, the race layer for four periods would have about 540 million distinct dots, spread over roughly 1,000 zoom-8 tiles for the lower 48 states. The single-process tiling rate measured in Rhode Island (about 84 µs per dot) puts one process at about 13 hours; the parts are independent, so time falls with the number of cores. These are estimates from one state; see the [cost model](cost-model.md#build-time).
 
 ### Accuracy and honesty on the map
 
@@ -221,12 +245,15 @@ Costs are in the [cost model](cost-model.md).
 
 ## Milestones
 
-1. **Rhode Island, race, 2010 and 2020.** Done: the [prototype](spike-rhode-island.md).
-2. **Fix the mask and the palette** (open issues 1 and 2), and add 1990 and 2000 for Rhode Island from NHGIS.
-3. **Add the ACS and LODES adapters** for one state, proving the count table holds three unit types.
-4. **National race layer, 1990 to 2020**, with the parallel build, published on R2.
-5. **Historic county layer (1790 to 1980)** and the regime switch in the viewer.
-6. **Public release**, once open issue 1 is resolved.
+1. **Rhode Island prototype, race, 2010 and 2020.** Done: the [prototype](spike-rhode-island.md).
+2. **The pipeline for Rhode Island, three layers.** Done:
+   - race 2000 to 2020, income for four ACS releases, jobs for 2002 to 2024;
+   - the validated palette and highlight mode, the layer-driven viewer, and the parallel build;
+   - all checked by `scripts/acceptance.py`.
+3. **1990 and the historic county layer.** Needs the owner's NHGIS account.
+4. **A second state, then the national race layer** on the parallel build, published on R2. Needs the owner's Cloudflare account to publish.
+5. **Viewer for released data:** suppressed cells shown as unknown, ACS error-aware zoom limits, and a per-layer building threshold.
+6. **Public release.**
 
 ## Future directions
 

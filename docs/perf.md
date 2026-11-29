@@ -24,5 +24,5 @@ The animation holds 60 frames per second at full zoom and at zoom 12 over Provid
 ## Not yet measured
 
 - Phones and integrated GPUs.
-- Zooms 4 to 10 over a whole state, where tiles are at Tippecanoe's size cap.
+- Frame rate at zooms 4 to 10 over a whole state. Since the pipeline thins dots itself ([D9](decisions.md#d9-thin-dots-below-full-zoom-by-each-dots-own-random-value-one-fraction-per-zoom)), no tile below full zoom holds more than 50,000 dots, so these zooms should be no heavier than the zoom-12 case.
 - Time to first render on a cold cache over a real network; these runs read tiles from a local server.

@@ -3,6 +3,8 @@
 **Status:** Complete · **Date:** 2026-11-28 · **Code:** `/Users/brianmickel/Development/dotmap/spike/`
 **Supports:** [design](design.md) · [cost model](cost-model.md)
 
+> Superseded by the pipeline in `dotmap/`, which builds the same layer for 2000, 2010 and 2020 and adds two more layers. The raw files have moved to `data/raw/<source>/`, so the prototype's own paths no longer resolve; it is kept as the record of the first measurements.
+
 ## Results
 
 The prototype places one dot per person for Rhode Island in 2010 and 2020, from public Census files, and shows them in a browser with a fade between the years.

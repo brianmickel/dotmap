@@ -17,6 +17,9 @@ Each entry gives the context, the decision, the options that lost, and the evide
 | D6 | Start the viewer on MapLibre circle layers; deck.gl is the upgrade | Proposed; prototyped |
 | D7 | Mask placement with building footprints when they have room | Proposed; measured |
 | D8 | Show before 1990 as a separate county layer | Proposed |
+| D9 | Thin dots below full zoom by each dot's own random value, one fraction per zoom | Accepted; measured |
+| D10 | A validated eight-colour palette, plus a highlight mode, for the race layer | Accepted; validated |
+| D11 | Read ACS from the national summary files, in five income bands | Accepted; built |
 
 ## D1: Every source becomes rows in one count table
 
@@ -47,7 +50,7 @@ Each entry gives the context, the decision, the options that lost, and the evide
 
 **Context.** Time can be encoded as one tileset per period, one feature per dot per period, or one feature per distinct dot.
 
-**Decision.** One feature per distinct dot, with `c` (category) and `m` (a 32-bit mask of the periods it exists in). The period list lives in the tile file's metadata.
+**Decision.** One feature per distinct dot, with `c` (category) and `m` (a 32-bit mask of the periods it exists in). The period list lives in the layer's `manifest.json`, beside the tile file, with the categories, colours and notes the viewer needs (the prototype put it in the tile metadata; the pipeline moved it so one small file describes a layer without opening its tiles).
 
 **Lost.**
 - One feature per period (26% larger at zoom 14 with two periods, and more with four).
@@ -113,3 +116,45 @@ Each entry gives the context, the decision, the options that lost, and the evide
 - One continuous 1790 to 2020 animation: it would imply county-era dots are located like block-era dots.
 
 **Evidence.** The Cooper Center's own 1790 to 2010 county animation used 5,000 people per dot ([precedent](research/2026-11-28-animated-multi-variable-dot-map.md)). NHGIS crosswalks start at 1990 ([data sources](data-sources.md)).
+
+
+## D9: Thin dots below full zoom by each dot's own random value, one fraction per zoom
+
+**Context.** Below zoom 14, a tile can hold only so many dots. Tippecanoe's `--drop-fraction-as-needed` picks a fraction per zoom for the whole input, so tiling states or regions separately would give each its own fraction and leave density seams along their borders. It would also keep different dots at a zoom from one period to the next.
+
+**Decision.** `dotmap/tiles.py` gives every dot a uniform value hashed from its key, and keeps a dot at zoom *z* when that value is below a fraction chosen so the densest tile at *z* holds at most 50,000 dots. Each dot's lowest zoom goes to Tippecanoe as its `minzoom`; Tippecanoe does no dropping of its own.
+
+**Lost.**
+- Tippecanoe's own dropping: seams between separately built parts, and the largest tiles sat at the 500 KB cap.
+
+**Evidence.**
+- The race layer's largest tile fell from 480 KB to 244 KB, and its tiles from 21.8 MB to 15.0 MB.
+- Split builds give tile-for-tile identical output (`scripts/merge_check.py`).
+- Because the value belongs to the dot, the same dots show at a low zoom in every period.
+
+## D10: A validated eight-colour palette, plus a highlight mode, for the race layer
+
+**Context.** The original map was retired partly because colour-coded dots could not show multiracial growth, and the prototype's colours for "White" and "two or more races" were hard to tell apart. The dataviz palette validator failed the prototype palette on four of five checks.
+
+**Decision.** Eight colours searched in OKLCH within the validator's lightness and chroma limits, keeping the original map's hue families (White blue, Black green, Hispanic orange, Asian red), and maximising the worst colour-blind pair. The jobs layer reuses the same eight in the same order. The viewer adds a highlight mode that greys out every other group, and the legend shows each group's count.
+
+**Lost.**
+- The validator's reference palette: its red and orange measure 9.4, below the normal-vision floor of 15.
+- Fewer race groups: the census publishes eight, and the multiracial group is the one the original map failed.
+
+**Evidence.**
+- Validator, light mode, all pairs: colour-blind separation 12.1, normal-vision floor 15.3.
+- Smallest CIEDE2000 between any two colours: 21.0 (`dotmap/registry/race_ethnicity.json`).
+- Three colours are below 3:1 contrast on white. The validator requires relief for that, provided by the legend counts and the highlight mode.
+
+## D11: Read ACS from the national summary files, in five income bands
+
+**Context.** The Census API now requires a key, and income has 16 bands in table B19001.
+
+**Decision.** Read the public table-based summary files (one national file per table and release, about 69 MB), and fold the bands into five, coloured by a single-hue blue ramp.
+
+**Lost.**
+- The Census API: needs the owner's key.
+- Seven bands: no seven steps of one hue keep a visible lightness gap (the best is 0.045, against the validator's 0.06).
+
+**Evidence.** The ordinal palette check passes with five steps. Rhode Island's four releases hold 792 block groups each, with margins of error. The median coefficient of variation per band is recorded in the manifest.

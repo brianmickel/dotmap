@@ -1,0 +1,51 @@
+# Dotmap
+
+One dot per person, household or job, placed inside the smallest area the data allows, and animated across every year the data covers. A successor to the University of Virginia's 2010 Racial Dot Map, retired in 2022 ([why](docs/research/2026-11-28-racial-dot-map.md)).
+
+Rhode Island is built end to end from public data:
+
+| Layer | One dot per | Periods | Finest area | Source |
+|---|---|---|---|---|
+| Race and ethnicity | person | 2000, 2010, 2020 | block | PL 94-171 redistricting files, table P2 |
+| Household income | household | 2017-2021 to 2020-2024 (four ACS 5-year releases) | block group | ACS table B19001 summary files |
+| Jobs by sector | job | every year 2002 to 2024 | block | LEHD LODES 8 workplace files |
+
+## What is different about it
+
+- **Dots stay put across years.** Every dot is drawn from one fixed random field, so the same people in the same place land on the same spot in every census. 75% of Rhode Island's 2020 dots sit exactly where a 2010 dot of the same group sat. In blocks whose boundaries did not change, that is 99.9% of the most possible. See [stability](docs/design.md#stable-placement-with-a-shared-random-field).
+- **Any source that counts things in areas fits.** Every adapter emits rows of *(area, period, category, count)*; placement, tiles and the viewer never change. The jobs and income layers each needed only an adapter and a registry file.
+- **One static file per layer.** Each distinct dot is stored once with a bit for every period it exists in, and the browser fades dots in and out between periods. Serving needs object storage and nothing else ([cost model](docs/cost-model.md)).
+
+## Build it
+
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), [Tippecanoe](https://github.com/felt/tippecanoe) (`brew install tippecanoe`), and Google Chrome for the browser checks.
+
+```bash
+make fetch          # download census, LODES, ACS and building-footprint files into data/raw (about 900 MB)
+make build          # place dots and build data/build/44/<layer>/{dots.pmtiles,manifest.json}
+make serve          # serve the repo with byte-range support at http://127.0.0.1:8791/viewer/
+make test           # unit tests
+make accept         # the acceptance gate: totals, stability, tile limits, palette, browser render
+```
+
+`make build STATE=44 LAYERS=race_ethnicity` builds one layer. `uv run dotmap build --state 44 race_ethnicity --workers 6` places and tiles in parallel and gives identical output ([parallel build](docs/design.md#national-build)).
+
+## View it
+
+Open `http://127.0.0.1:8791/viewer/` after `make serve`. The address keeps the layer, the time position and the highlighted group, for example `?layer=jobs_by_sector&t=0.5&focus=health#13/41.82/-71.41`.
+
+## Repository layout
+
+| Path | Holds |
+|---|---|
+| `dotmap/` | the pipeline: `fetch`, `adapters/`, `counts`, `field`, `place`, `regions`, `build`, `tiles`, `stability`, `parallel`, `cli` |
+| `dotmap/registry/` | one JSON file per layer: unit, periods, adapter, categories, colours, notes |
+| `viewer/` | the static map viewer (MapLibre GL JS and PMTiles) |
+| `scripts/` | the acceptance gate, the local server, the frame-rate and merge checks |
+| `tests/` | unit tests; tests that need downloaded data skip without it |
+| `docs/` | design, decisions, cost model, data sources, performance, research |
+| `spike/` | the first prototype, kept for reference; it reads an older data layout |
+
+## Documents
+
+Start with the [design](docs/design.md). The [decisions](docs/decisions.md) log says why each choice was made, and [data sources](docs/data-sources.md) lists every source checked.

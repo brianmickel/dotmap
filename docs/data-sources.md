@@ -9,10 +9,10 @@ Each source below either feeds the count table (counts) or shapes where dots may
 
 | Source | Periods | Finest area | Unit and layers | Access | Terms | Status |
 |---|---|---|---|---|---|---|
-| [PL 94-171 redistricting files](https://www2.census.gov/programs-surveys/decennial/2020/data/01-Redistricting_File--PL_94-171/) | 2010, 2020 | Block | Persons by race and Hispanic origin (P2); group quarters by type (P5) | Bulk zip per state; pipe-delimited (2020) or fixed-width (2010) | Public domain (US government work) | Used |
+| [PL 94-171 redistricting files](https://www2.census.gov/programs-surveys/decennial/2020/data/01-Redistricting_File--PL_94-171/) | 2000, 2010, 2020 | Block | Persons by race and Hispanic origin (P2); group quarters by type (P5) | Bulk zip per state; pipe-delimited geography (2020) or fixed-width geography with a different layout in 2000 and 2010 | Public domain (US government work) | Used, all three years |
 | [NHGIS](https://www.nhgis.org/) | "1790 through the present" | Block from 1990 (and some 1970 and 1980 blocks); tract; county | Decennial tables, time series | Web extracts, API, ipumsr, ipumspy; free account | Terms and citation pages exist; not read `[?]` | Checked |
-| [ACS 5-year](https://www.census.gov/data/developers/data-sets/acs-5year.html) | 2009 to 2024 (2024 release dated 2026-01-29) | Block group (detailed tables only) | Households, persons, workers: income, education, tenure, nativity, language, commute | Census Data API, key required | Public domain | Checked |
-| [LEHD LODES](https://lehd.ces.census.gov/data/) | Annual; LODES8 on 2020 blocks, LODES7 on 2010, LODES5 on 2000 | Block | Jobs by workplace (WAC) and residence (RAC); origin-destination | Gzipped CSV per state | No licence stated; citation required | Checked; year list did not render |
+| [ACS 5-year](https://www.census.gov/data/developers/data-sets/acs-5year.html) | 2009 to 2024 (2024 release dated 2026-01-29) | Block group (detailed tables only) | Households, persons, workers: income, education, tenure, nativity, language, commute | Census Data API (key required), or the national table-based summary files (no key; 2021-2024 releases) | Public domain | Used: B19001 from the summary files |
+| [LEHD LODES](https://lehd.ces.census.gov/data/) | Annual; LODES8 on 2020 blocks, LODES7 on 2010, LODES5 on 2000 | Block | Jobs by workplace (WAC) and residence (RAC); origin-destination | Gzipped CSV per state | No licence stated; citation required | Used: workplace files 2002-2024 for Rhode Island |
 | [IPUMS USA full count](https://usa.ipums.org/usa/) | 1790 to 1950 | County; enumeration district from 1880 (snippet) | Individual records | Extracts; free account | "free of charge"; citation required | Partly checked |
 | Brown Longitudinal Tract Database | 1970 to 2010 on 2010 tracts (snippet) | Tract | Harmonised tract tables | Brown site | Unknown | Not reachable: expired certificate |
 
@@ -20,8 +20,8 @@ Each source below either feeds the count table (counts) or shapes where dots may
 
 | Source | Covers | Use | Status |
 |---|---|---|---|
-| [TIGER/Line blocks](https://www2.census.gov/geo/tiger/TIGER2020/TABBLOCK20/) | 2010 and 2020 blocks with land and water area | Placement regions | Used |
-| [2010-2020 block relationship files](https://www2.census.gov/geo/docs/maps-data/data/rel2020/t10t20/) | Block-to-block land overlap | Change statistics; stability diagnostics | Downloaded, not yet used |
+| [TIGER/Line blocks](https://www2.census.gov/geo/tiger/TIGER2020/TABBLOCK20/) | 2000, 2010 and 2020 blocks with land and water area; block groups for 2021-2024 | Placement regions | Used |
+| [2010-2020 block relationship files](https://www2.census.gov/geo/docs/maps-data/data/rel2020/t10t20/) | Block-to-block land overlap | Change statistics; stability diagnostics | Used: finds the 12,921 Rhode Island blocks unchanged from 2010 to 2020, 10,729 of them renumbered |
 | [NHGIS geographic crosswalks](https://www.nhgis.org/geographic-crosswalks) | Blocks from 1990, 2000 and 2020 to 2010; 2010 to 2020; block groups, tracts and counties for more years; target-density weighting | Change statistics across 1990 to 2020 | Checked |
 | NHGIS historical boundaries | Counties back to 1790 | Historic county layer | Not yet checked |
 
