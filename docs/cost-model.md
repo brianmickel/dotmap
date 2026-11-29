@@ -115,13 +115,26 @@ The build has two slow steps, placement and tiling, and they scale differently.
 
 ### Tile build
 
-One Tippecanoe run over 541 million features at 84 µs each takes **about 13 hours**. The prototype's run used 88% of one core, so more cores do not help a single run. The plan:
+One Tippecanoe run over 541 million features at 84 µs each takes **about 13 hours**, and a run uses about one core. The pipeline splits it instead (`dotmap build --workers N`, [design](design.md#national-build)):
 
-1. Tile zooms 11 to 14 per state, in parallel. These tiles hold all dots and never cross a state line by much.
-2. Tile zooms 4 to 10 from a national sample of the dots. A sample keyed on dot rank keeps the sampled dots stable across years.
-3. Merge with `tile-join`. Whether `tile-join` reads and writes PMTiles directly in Tippecanoe 2.79 is unverified `[?]`; if not, merge as MBTiles and convert with the `pmtiles` tool.
+1. Thinning is decided before tiling, from all dots at once ([D9](decisions.md#d9-thin-dots-below-full-zoom-by-each-dots-own-random-value-one-fraction-per-zoom)), so every part thins identically.
+2. Zooms 8 and up are tiled per zoom-8 tile, about 1,000 parts for the lower 48 states. Parts never share a tile.
+3. Zooms 4 to 7 are tiled once from the few dots shown there.
+4. `tile-join` (Tippecanoe 2.79) reads and writes PMTiles directly and merges the parts.
 
-Border tiles at zooms 11 to 14 are shared by two states, which needs one more check: does `tile-join` merge two tiles with the same address, or keep one? `[?]`
+Both open questions from the first draft are settled: `tile-join` handles PMTiles, and no tile address is shared between parts. In Rhode Island the split build matches the single build tile for tile.
+
+Measured in Rhode Island with 6 workers on an M4 Max: race placement took 63 s and tiling 27 s, against about 150 s and 62 s in one process. At that rate the national race layer's tiling takes roughly 13 hours divided by the cores used. This is an extrapolation from one small state `[?]`.
+
+### Tile sizes after thinning
+
+| Layer (Rhode Island) | Periods | Distinct dots | Tile file | Largest tile |
+|---|---|---|---|---|
+| Race and ethnicity | 3 | 1,492,867 | 15.0 MB | 244 KB |
+| Household income | 4 | 565,683 | 10.4 MB | 247 KB |
+| Jobs by sector | 23 | 1,384,449 | 17.4 MB | 385 KB |
+
+Thinning cut the race layer from 21.8 MB to 15.0 MB, so the national storage estimates above are on the high side.
 
 ## Revisit
 
