@@ -105,13 +105,13 @@ def place_layer(st: State, layer: Layer, counts: list[Counts], use_buildings: bo
                 workers: int = 1) -> list[PeriodDots]:
     """Every period's dots for the state, placed county by county."""
     counties = sorted({county_of(g) for c in counts for g in c.geo_ids})
-    if use_buildings:
-        load_buildings(st)  # fill the cache once, before any worker reads it
     args = (st, layer, counts, use_buildings)
     if workers == 1:
         placer = _Placer(*args)
         parts = [placer.county(k) for k in counties]
     else:
+        if use_buildings:
+            load_buildings(st)  # fill the cache once, before any worker reads it
         with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=args) as pool:
             parts = list(pool.map(_place_county, counties))
     periods = []

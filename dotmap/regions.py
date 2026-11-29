@@ -7,6 +7,7 @@ every period, so buildings also anchor dots in place when block lines move betwe
 
 import csv
 import gzip
+import hashlib
 
 import numpy as np
 import shapely
@@ -35,13 +36,18 @@ def fetch_buildings(st: State, bounds: tuple[float, float, float, float]) -> lis
 
 
 def load_buildings(st: State) -> np.ndarray:
-    """Every footprint in the state's building tiles, as shapely polygons (cached as WKB)."""
-    cache = CACHE / "buildings" / f"{st.fips}.npy"
-    if cache.exists():
-        return shapely.from_wkb(np.load(cache, allow_pickle=True))
+    """Every footprint in the state's building tiles, as shapely polygons.
+
+    Cached as WKB under a name that hashes the tile files' names and sizes, so a fetch that adds or
+    replaces a tile makes a new cache instead of reusing one built from fewer tiles.
+    """
     files = sorted(buildings_dir(st).glob("*.csv.gz"))
     if not files:
         raise FileNotFoundError(f"no building tiles in {buildings_dir(st)}; run `dotmap fetch`")
+    tiles = hashlib.sha256("\n".join(f"{p.name} {p.stat().st_size}" for p in files).encode()).hexdigest()[:12]
+    cache = CACHE / "buildings" / f"{st.fips}-{tiles}.npy"
+    if cache.exists():
+        return shapely.from_wkb(np.load(cache, allow_pickle=True))
     parts = []
     for p in files:
         with gzip.open(p, "rt") as fh:
