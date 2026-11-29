@@ -57,3 +57,23 @@ def test_building_region_used_only_when_it_has_room():
     assert used and region.equals(shapely.intersection(block, house))
     region, used = b.region_for(block, 100)  # 5 m2 each would need 500 m2
     assert not used and region.equals(block)
+
+
+def test_huge_thin_region_stays_within_memory_and_matches_unfiltered_cells():
+    # A 2-degree diagonal strip about 50 m wide: its bounding box spans millions of cells.
+    import dotmap.place as P
+
+    strip = shapely.LineString([(-112.0, 40.0), (-110.0, 42.0)]).buffer(0.0003)
+    x, y, k = place(strip, 200, S)
+    assert x.size == 200 and shapely.contains_xy(strip, x, y).all()
+    # Same dots when every cell in the box is considered: filtering cells changes no ranks.
+    small = shapely.LineString([(-71.42, 41.81), (-71.40, 41.83)]).buffer(0.0003)
+    old = P.MAX_BATCH
+    try:
+        P.MAX_BATCH = 10**12
+        full = place(small, 150, S)
+        P.MAX_BATCH = 64
+        filtered = place(small, 150, S)
+    finally:
+        P.MAX_BATCH = old
+    assert np.array_equal(full[2], filtered[2])
