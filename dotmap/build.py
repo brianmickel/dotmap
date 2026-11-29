@@ -101,39 +101,57 @@ def moe_summary(counts: Counts) -> dict:
     return {"moe_recorded": True, "median_cv_by_category": out}
 
 
-def build_layer(st: State, layer: str, use_buildings: bool = True, log=print) -> Path:
+def build_layer(st: State, layer: str, use_buildings: bool = True, log=print, workers: int = 1) -> Path:
+    """Build one layer; with workers > 1, place per county and tile per zoom-8 tile in parallel."""
     reg = registry.load(layer)
     ad = adapter(reg)
     out = BUILD / st.fips / layer
     (out / "counts").mkdir(parents=True, exist_ok=True)
-    buildings = Buildings(load_buildings(st)) if use_buildings else NoBuildings()
-    periods, period_meta, geo_cache = [], [], {}
-    for i, period in enumerate(reg["periods"]):
-        t = time.time()
-        counts = ad.read(st, period)
-        counts.write(out / "counts" / f"{period}.parquet")
-        geoms = ad.geometry(st, period)
-        geo_cache[period] = geoms
-        pd = place_period(counts, geoms, buildings, reg)
+    counts_by_period = {}
+    for period in reg["periods"]:
+        counts_by_period[period] = ad.read(st, period)
+        counts_by_period[period].write(out / "counts" / f"{period}.parquet")
+    t = time.time()
+    if workers > 1:
+        from .parallel import place_parallel
+
+        periods = place_parallel(st.fips, layer, out / "counts", workers, use_buildings)
+        seconds = {p.period: None for p in periods}
+        log(f"{layer}: placed {len(periods)} periods in {time.time() - t:.0f}s with {workers} workers")
+    else:
+        buildings = Buildings(load_buildings(st)) if use_buildings else NoBuildings()
+        periods, seconds = [], {}
+        for period, counts in counts_by_period.items():
+            t = time.time()
+            periods.append(place_period(counts, ad.geometry(st, period), buildings, reg))
+            seconds[period] = round(time.time() - t, 1)
+            log(f"{layer} {period}: {periods[-1].x.size:,} dots in {seconds[period]}s")
+    period_meta = []
+    for i, pd in enumerate(periods):
+        counts = counts_by_period[pd.period]
         if pd.x.size != counts.total:
-            raise RuntimeError(f"{period}: placed {pd.x.size:,} dots for {counts.total:,} units")
-        periods.append(pd)
-        period_meta.append({"id": period, "bit": i, "count_total": counts.total, "dots": int(pd.x.size),
+            raise RuntimeError(f"{pd.period}: placed {pd.x.size:,} dots for {counts.total:,} units")
+        period_meta.append({"id": pd.period, "bit": i, "count_total": counts.total, "dots": int(pd.x.size),
                             "areas": len(counts.geo_ids), "areas_in_buildings": pd.masked_areas,
                             "geo_vintage": counts.geo_vintage, "source": counts.source,
                             "by_category": {c: int((pd.cat == j).sum()) for j, c in enumerate(counts.categories)},
-                            "seconds": round(time.time() - t, 1), **moe_summary(counts)})
-        log(f"{layer} {period}: {pd.x.size:,} dots in {period_meta[-1]['seconds']}s")
+                            "seconds": seconds[pd.period], **moe_summary(counts)})
     table = merge(periods)
     pq.write_table(table, out / "dots.parquet")
     stab = stability.report(st, reg, periods)
-    tile_facts = tiles.build(table, out / "dots.pmtiles", reg, log=log)
+    if workers > 1:
+        from .parallel import tile_parallel
+
+        tile_facts = tile_parallel(table, out / "dots.pmtiles", reg, workers)
+    else:
+        tile_facts = tiles.build(table, out / "dots.pmtiles", reg, log=log)
     manifest = {
         "layer": layer, "title": reg["title"], "unit": reg["unit"], "unit_plural": reg["unit_plural"],
-        "state": st.fips, "period_span": reg.get("period_span", 1), "periods": period_meta, "categories": reg["categories"], "notes": reg.get("notes", []),
+        "state": st.fips, "period_span": reg.get("period_span", 1), "periods": period_meta,
+        "categories": reg["categories"], "notes": reg.get("notes", []),
         "distinct_dots": table.num_rows, "stability": stab, "tiles": tile_facts,
         "moe_recorded": any(p.get("moe_recorded") for p in period_meta),
-        "build": {"cell_degrees": CELL, "seed": SEED, "buildings": use_buildings,
+        "build": {"cell_degrees": CELL, "seed": SEED, "buildings": use_buildings, "workers": workers,
                   "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))

@@ -23,6 +23,7 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
+    "mapbox-vector-tile>=2.2.0",
     "playwright>=1.65.2",
     "pytest>=9.2.0",
 ]
