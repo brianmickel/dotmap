@@ -130,13 +130,27 @@ def build_layer(st: State, layer: str, use_buildings: bool = True, log=print) ->
     tile_facts = tiles.build(table, out / "dots.pmtiles", reg, log=log)
     manifest = {
         "layer": layer, "title": reg["title"], "unit": reg["unit"], "unit_plural": reg["unit_plural"],
-        "state": st.fips, "periods": period_meta, "categories": reg["categories"], "notes": reg.get("notes", []),
+        "state": st.fips, "period_span": reg.get("period_span", 1), "periods": period_meta, "categories": reg["categories"], "notes": reg.get("notes", []),
         "distinct_dots": table.num_rows, "stability": stab, "tiles": tile_facts,
         "moe_recorded": any(p.get("moe_recorded") for p in period_meta),
         "build": {"cell_degrees": CELL, "seed": SEED, "buildings": use_buildings,
                   "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    write_index(st)
     log(f"{layer}: {table.num_rows:,} distinct dots, {tile_facts['bytes'] / 1e6:.1f} MB of tiles")
     return out
 
+
+def write_index(st: State) -> Path:
+    """data/build/<fips>/index.json: the layers built for the state, for the viewer's layer menu."""
+    root = BUILD / st.fips
+    layers = []
+    for m in sorted(root.glob("*/manifest.json")):
+        d = json.loads(m.read_text())
+        layers.append({"id": d["layer"], "title": d["title"], "periods": [p["id"] for p in d["periods"]]})
+    order = {"race_ethnicity": 0, "household_income": 1, "jobs_by_sector": 2}
+    layers.sort(key=lambda l: (order.get(l["id"], 99), l["id"]))
+    path = root / "index.json"
+    path.write_text(json.dumps({"state": st.fips, "layers": layers}, indent=1))
+    return path

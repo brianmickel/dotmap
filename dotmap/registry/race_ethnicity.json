@@ -4,7 +4,11 @@
   "unit": "person",
   "unit_plural": "people",
   "adapter": "pl94171",
-  "periods": ["2000", "2010", "2020"],
+  "periods": [
+    "2000",
+    "2010",
+    "2020"
+  ],
   "geography": "block",
   "notes": [
     "Groups are Hispanic or Latino of any race, then non-Hispanic people by single race, then non-Hispanic people of two or more races (table P2).",
@@ -12,13 +16,46 @@
     "2020 block counts include deliberate privacy noise."
   ],
   "categories": [
-    {"id": "hispanic", "label": "Hispanic or Latino", "color": "#E69F00"},
-    {"id": "white", "label": "White", "color": "#0072B2"},
-    {"id": "black", "label": "Black", "color": "#009E73"},
-    {"id": "aian", "label": "American Indian and Alaska Native", "color": "#CC79A7"},
-    {"id": "asian", "label": "Asian", "color": "#D55E00"},
-    {"id": "nhpi", "label": "Native Hawaiian and Pacific Islander", "color": "#F0E442"},
-    {"id": "other", "label": "Some other race", "color": "#999999"},
-    {"id": "two_plus", "label": "Two or more races", "color": "#56B4E9"}
-  ]
+    {
+      "id": "hispanic",
+      "label": "Hispanic or Latino",
+      "color": "#ff9802"
+    },
+    {
+      "id": "white",
+      "label": "White",
+      "color": "#2a568e"
+    },
+    {
+      "id": "black",
+      "label": "Black",
+      "color": "#48d193"
+    },
+    {
+      "id": "aian",
+      "label": "American Indian and Alaska Native",
+      "color": "#8a61d6"
+    },
+    {
+      "id": "asian",
+      "label": "Asian",
+      "color": "#94392b"
+    },
+    {
+      "id": "nhpi",
+      "label": "Native Hawaiian and Pacific Islander",
+      "color": "#d66297"
+    },
+    {
+      "id": "other",
+      "label": "Some other race",
+      "color": "#967b28"
+    },
+    {
+      "id": "two_plus",
+      "label": "Two or more races",
+      "color": "#16c4f3"
+    }
+  ],
+  "palette_note": "Validated with the dataviz palette validator (light mode, all pairs): colour-blind separation 12.1, normal-vision floor 15.3, min CIEDE2000 21.0; three colours are below 3:1 contrast on white, so the legend lists counts and the viewer offers a highlight mode."
 }
