@@ -1,0 +1,27 @@
+[project]
+name = "dotmap"
+version = "0.1.0"
+description = "One dot per person (or household, or job), placed stably across census years, served as static tiles."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.5.5",
+    "pmtiles>=3.8.1",
+    "pyarrow>=26.0.1",
+    "pyogrio>=0.13.0",
+    "shapely>=2.2.0",
+]
+
+[project.scripts]
+dotmap = "dotmap.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
