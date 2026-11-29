@@ -183,6 +183,7 @@ The jobs layer shows how far this goes: 23 years and 10.6 million job-years beco
 - every dot gets a uniform value hashed from its key;
 - zoom *z* keeps the dots whose value is below a fraction chosen so the densest tile holds at most 50,000 dots;
 - each dot's lowest zoom is passed to Tippecanoe as `minzoom`, with `-r1 --no-feature-limit` and no dropping of its own.
+- full detail starts at zoom 14, or higher where a zoom-14 tile would hold more than 150,000 dots (Tippecanoe failed on a 400,000-dot tile), up to zoom 17.
 
 Colour proportions hold at every zoom, the same dots show at a zoom in every period, and a split build gives identical tiles. On the race layer this cut the largest tile from 480 KB to 244 KB and the file from 21.8 MB to 15.0 MB. The viewer notes that low zooms show a sample.
 

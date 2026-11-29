@@ -26,3 +26,17 @@ def test_pair_counts_same_positions_and_exact_ceiling_on_renumbered_blocks():
     u = r["unchanged_blocks"]
     assert u["dots"] == 3 and u["exact_ceiling"] == 1.0  # min(3 earlier, 3 later) of category 0
     assert u["share_of_exact_ceiling"] == round(2 / 3, 4)
+
+
+def test_full_zoom_rises_when_a_zoom_14_tile_would_overflow():
+    import numpy as np
+    from dotmap import tiles
+
+    rng = np.random.default_rng(1)
+    # 200,000 dots inside one zoom-14 tile around Providence: zoom 14 overflows, zoom 15 holds them.
+    x = -71.41 + rng.random(200_000) * 0.02
+    y = 41.82 + rng.random(200_000) * 0.015
+    assert tiles.full_zoom(x, y) == 15
+    assert tiles.full_zoom(x[:1000], y[:1000]) == tiles.MAXZOOM
+    fr = tiles.keep_fractions(x, y, 15)
+    assert fr[15] == 1.0 and max(fr) == 15

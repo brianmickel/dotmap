@@ -57,7 +57,7 @@ def main(argv):
         same_dots = all(np.array_equal(a[c], b[c]) for c in a)
         print(f"dots: single {single.num_rows:,}, parallel {res['table'].num_rows:,}, identical: {same_dots}")
         t = time.time()
-        tiles.build(single, tmp / "single.pmtiles", reg, log=lambda m: None)
+        tiles.build(single, tmp / "single.pmtiles", reg)
         print(f"single-process tiling took {time.time() - t:.0f}s; parallel tiling took {res['tile_seconds']:.0f}s"
               f" in {res['tiles']['parts']} parts; parallel placement took {res['place_seconds']:.0f}s")
         fs, fp = features(tmp / "single.pmtiles"), features(tmp / "parallel" / "dots.pmtiles")
