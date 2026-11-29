@@ -150,3 +150,14 @@ def fetch_lodes_wac(st: State, year: str) -> Path:
     p = lodes_wac_file(st, year)
     return download(f"{LODES}/{st.abbr.lower()}/wac/{p.name}", p)
 
+
+# ---- ACS 5-year table-based summary files (national, one file per table) -------------------------
+
+
+def acs_table_file(vintage: str, table: str) -> Path:
+    return RAW / "acs" / vintage / f"acsdt5y{vintage}-{table.lower()}.dat"
+
+
+def fetch_acs_table(vintage: str, table: str) -> Path:
+    p = acs_table_file(vintage, table)
+    return download(f"{CENSUS}/programs-surveys/acs/summary_file/{vintage}/table-based-SF/data/5YRData/{p.name}", p)

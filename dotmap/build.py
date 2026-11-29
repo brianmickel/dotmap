@@ -89,6 +89,18 @@ def merge(periods: list[PeriodDots]) -> pa.Table:
     return pa.table({"x": xs[first], "y": ys[first], "c": cs[first], "m": mask, "key": uniq})
 
 
+def moe_summary(counts: Counts) -> dict:
+    """For estimates: the median coefficient of variation per category, over areas with a non-zero estimate."""
+    if counts.moe is None:
+        return {}
+    est, se = counts.matrix.astype(float), counts.moe.astype(float) / 1.645
+    out = {}
+    for j, c in enumerate(counts.categories):
+        ok = est[:, j] > 0
+        out[c] = round(float(np.median(se[ok, j] / est[ok, j])), 3) if ok.any() else None
+    return {"moe_recorded": True, "median_cv_by_category": out}
+
+
 def build_layer(st: State, layer: str, use_buildings: bool = True, log=print) -> Path:
     reg = registry.load(layer)
     ad = adapter(reg)
@@ -110,7 +122,7 @@ def build_layer(st: State, layer: str, use_buildings: bool = True, log=print) ->
                             "areas": len(counts.geo_ids), "areas_in_buildings": pd.masked_areas,
                             "geo_vintage": counts.geo_vintage, "source": counts.source,
                             "by_category": {c: int((pd.cat == j).sum()) for j, c in enumerate(counts.categories)},
-                            "seconds": round(time.time() - t, 1)})
+                            "seconds": round(time.time() - t, 1), **moe_summary(counts)})
         log(f"{layer} {period}: {pd.x.size:,} dots in {period_meta[-1]['seconds']}s")
     table = merge(periods)
     pq.write_table(table, out / "dots.parquet")
@@ -120,10 +132,11 @@ def build_layer(st: State, layer: str, use_buildings: bool = True, log=print) ->
         "layer": layer, "title": reg["title"], "unit": reg["unit"], "unit_plural": reg["unit_plural"],
         "state": st.fips, "periods": period_meta, "categories": reg["categories"], "notes": reg.get("notes", []),
         "distinct_dots": table.num_rows, "stability": stab, "tiles": tile_facts,
-        "moe_recorded": any(p.get("moe_recorded") for p in period_meta) or bool(reg.get("moe_recorded")),
+        "moe_recorded": any(p.get("moe_recorded") for p in period_meta),
         "build": {"cell_degrees": CELL, "seed": SEED, "buildings": use_buildings,
                   "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     log(f"{layer}: {table.num_rows:,} distinct dots, {tile_facts['bytes'] / 1e6:.1f} MB of tiles")
     return out
+

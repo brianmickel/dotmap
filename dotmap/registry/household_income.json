@@ -1,0 +1,48 @@
+{
+  "id": "household_income",
+  "title": "Household income",
+  "unit": "household",
+  "unit_plural": "households",
+  "adapter": "acs",
+  "periods": [
+    "2021",
+    "2022",
+    "2023",
+    "2024"
+  ],
+  "geography": "block group",
+  "notes": [
+    "Households by income in the past 12 months, from ACS 5-year estimates (table B19001) by block group.",
+    "Each period is a five-year estimate ending in that year (2024 means 2020-2024), so neighbouring periods share years.",
+    "Incomes are in each release's own dollars, not adjusted for inflation between periods.",
+    "Block-group estimates have wide margins of error; read patterns across many block groups, not single dots."
+  ],
+  "categories": [
+    {
+      "id": "under_25k",
+      "label": "Under $25,000",
+      "color": "#84b9f3"
+    },
+    {
+      "id": "25k_50k",
+      "label": "$25,000 to $49,999",
+      "color": "#338ced"
+    },
+    {
+      "id": "50k_100k",
+      "label": "$50,000 to $99,999",
+      "color": "#2370cd"
+    },
+    {
+      "id": "100k_200k",
+      "label": "$100,000 to $199,999",
+      "color": "#1757ac"
+    },
+    {
+      "id": "200k_plus",
+      "label": "$200,000 or more",
+      "color": "#0e3d7e"
+    }
+  ],
+  "palette_note": "A single-hue ordinal ramp (blue steps 250, 400, 500, 600, 700), validated as ordinal: monotone lightness with gaps of at least 0.06. Areas blend toward the average income's shade."
+}
