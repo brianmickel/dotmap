@@ -157,14 +157,14 @@ Notes:
 
 - `group_quarters` lets the map explain prisons and dormitories (the original map's "little green boxes") instead of leaving readers to guess.
 - The two race layers meet at 1990. The viewer switches between them with a visible change of regime, because county dots cannot be compared with block dots.
-- Category lists come from a registry file per layer: id, label, colour and notes. Which source columns sum into each category is the adapter's job, because it depends on the source's file layout; the build checks that the adapter's categories match the registry's, in order. Census race categories changed over the decades; a per-category period range in the registry is planned for the 1990 layer.
+- Category lists come from a registry file per layer: id, label, colour and notes. Which source columns sum into each category is the adapter's job, because it depends on the source's file layout; each adapter builds its columns in the registry's category order, so the two cannot disagree. Census race categories changed over the decades; a per-category period range in the registry is planned for the 1990 layer.
 
 ### Tiles and time encoding
 
 Each layer becomes one PMTiles file with one vector layer named `dots`. Each feature is a distinct dot with two properties:
 
 - `c`: category index into the layer registry;
-- `m`: a 32-bit mask, where bit *i* means the dot exists in the *i*-th period listed in the file's metadata.
+- `m`: a 32-bit mask, where bit *i* means the dot exists in the *i*-th period listed in the layer's `manifest.json` ([D3](decisions.md#d3-store-each-distinct-dot-once-with-a-year-mask)).
 
 32 bits cover 4 decennial periods, 16 ACS vintages, or the 23 LODES years.
 
@@ -183,7 +183,7 @@ The jobs layer shows how far this goes: 23 years and 10.6 million job-years beco
 - every dot gets a uniform value hashed from its key;
 - zoom *z* keeps the dots whose value is below a fraction chosen so the densest tile holds at most 50,000 dots;
 - each dot's lowest zoom is passed to Tippecanoe as `minzoom`, with `-r1 --no-feature-limit` and no dropping of its own.
-- full detail starts at zoom 14, or higher where a zoom-14 tile would hold more than 150,000 dots (Tippecanoe failed on a 400,000-dot tile), up to zoom 17.
+- full detail starts at zoom 14, or higher where a zoom-14 tile would hold more than 70,000 dots (about 500 KB at the measured 5 to 7 bytes a dot), up to zoom 17. Tippecanoe's own tile-size limit is off, because it meets an oversize tile by quietly coarsening its coordinates; the acceptance gate checks every tile's size instead.
 
 Colour proportions hold at every zoom, the same dots show at a zoom in every period, and a split build gives identical tiles. On the race layer this cut the largest tile from 480 KB to 244 KB and the file from 21.8 MB to 15.0 MB. The viewer notes that low zooms show a sample.
 
@@ -212,7 +212,7 @@ Costs are in the [cost model](cost-model.md).
 The build splits its work two ways, always; `dotmap build --workers N` sets how many processes run the parts, and one worker runs them in turn. `scripts/merge_check.py` checks that several workers give the same dots as one, and that the split tiles match one Tippecanoe run over all dots:
 
 - **Placement by county.** Each area's dots depend only on that area and the shared field, so each county is one job, and the jobs' dots are concatenated. Before this split, a whole-state build was checked against it: same keys, positions, groups and period masks.
-- **Tiling by zoom-8 tile.** Every tile from zoom 8 to 14 lies inside one zoom-8 tile, so the parts never share a tile. Zooms 4 to 7 are tiled once from the few dots shown there. That run also goes to zoom 14 and keeps only zooms 4 to 7, because Tippecanoe rounds coordinates to the run's maximum zoom. Thinning fractions are computed once from all dots, so every part thins identically. `tile-join` merges the parts.
+- **Tiling by zoom-8 tile.** Every tile from zoom 8 to full zoom (14, or up to 17 in dense areas) lies inside one zoom-8 tile, so the parts never share a tile. Zooms 4 to 7 are tiled once from the few dots shown there. That run also goes to full zoom and keeps only zooms 4 to 7, because Tippecanoe rounds coordinates to the run's maximum zoom. Thinning fractions are computed once from all dots, so every part thins identically. `tile-join` merges the parts.
 
 Nationally, the race layer for four periods would have about 540 million distinct dots, spread over roughly 1,000 zoom-8 tiles for the lower 48 states. The single-process tiling rate measured in Rhode Island (about 84 µs per dot) puts one process at about 13 hours; the parts are independent, so time falls with the number of cores. These are estimates from one state; see the [cost model](cost-model.md#build-time).
 
