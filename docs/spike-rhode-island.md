@@ -1,9 +1,9 @@
 # Rhode Island prototype: stable dots, 2010 to 2020
 
-**Status:** Complete · **Date:** 2026-11-28 · **Code:** `/Users/brianmickel/Development/dotmap/spike/`
+**Status:** Complete · **Date:** 2026-11-28 · **Code:** `spike/` at commit be1f087 (removed later; `git show be1f087:spike/dots.py`)
 **Supports:** [design](design.md) · [cost model](cost-model.md)
 
-> Superseded by the pipeline in `dotmap/`, which builds the same layer for 2000, 2010 and 2020 and adds two more layers. The raw files have moved to `data/raw/<source>/`, so the prototype's own paths no longer resolve; it is kept as the record of the first measurements.
+> Superseded by the pipeline in `dotmap/`, which builds the same layer for 2000, 2010 and 2020 and adds two more layers. The prototype's code was removed from the working tree once the pipeline replaced it; it remains in git at commit be1f087, and this report stays as the record of the first measurements. Paths below are as they were in that commit.
 
 ## Results
 

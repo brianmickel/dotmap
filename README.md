@@ -28,7 +28,7 @@ make test           # unit tests
 make accept         # the acceptance gate: totals, stability, tile limits, palette, browser render
 ```
 
-`make build STATE=44 LAYERS=race_ethnicity` builds one layer. `uv run dotmap build --state 44 race_ethnicity --workers 6` places and tiles in parallel and gives identical output ([parallel build](docs/design.md#national-build)).
+`make build STATE=44 LAYERS=race_ethnicity` builds one layer. `uv run dotmap build --state 44 race_ethnicity --workers 6` places and tiles in six processes and gives identical output ([national build](docs/design.md#national-build)).
 
 ## View it
 
@@ -38,13 +38,12 @@ Open `http://127.0.0.1:8791/viewer/` after `make serve`. The address keeps the l
 
 | Path | Holds |
 |---|---|
-| `dotmap/` | the pipeline: `fetch`, `adapters/`, `counts`, `field`, `place`, `regions`, `build`, `tiles`, `stability`, `parallel`, `cli` |
+| `dotmap/` | the pipeline, in the order a build runs: `registry/` (layers), `adapters/` (one per source), `tiger` (census geometry), `counts`, `regions` (building footprints), `field` and `place` (the shared random field), `dots` (placing a layer, county by county), `tiles`, `stability`, `build`, `cli`; plus `data` (folders and downloads) and `mercator` |
 | `dotmap/registry/` | one JSON file per layer: unit, periods, adapter, categories, colours, notes |
 | `viewer/` | the static map viewer (MapLibre GL JS and PMTiles) |
 | `scripts/` | the acceptance gate, the local server, the frame-rate and merge checks |
 | `tests/` | unit tests; tests that need downloaded data skip without it |
 | `docs/` | design, decisions, cost model, data sources, performance, research |
-| `spike/` | the first prototype, kept for reference; it reads an older data layout |
 
 ## Documents
 
