@@ -1,10 +1,13 @@
 import numpy as np
 import pytest
 
+from dotmap import tiger
 from dotmap.adapters import pl94171
 from dotmap.counts import Counts
 from dotmap.registry import load
 from dotmap.states import state
+
+RACE = load("race_ethnicity")
 
 # Published Rhode Island totals and Hispanic or Latino counts.
 PUBLISHED = {"2000": (1_048_319, 90_820), "2010": (1_052_567, 130_655), "2020": (1_097_379, 182_101)}
@@ -13,7 +16,7 @@ BLOCKS = {"2000": 21_023, "2010": 25_181, "2020": 25_649}
 
 @pytest.mark.parametrize("year", ["2000", "2010", "2020"])
 def test_rhode_island_totals_match_published(raw, year):
-    c = pl94171.read(state("44"), year)
+    c = pl94171.read(RACE, state("44"), year)
     total, hispanic = PUBLISHED[year]
     assert c.total == total
     assert int(c.matrix[:, c.categories.index("hispanic")].sum()) == hispanic
@@ -21,13 +24,17 @@ def test_rhode_island_totals_match_published(raw, year):
     assert all(len(g) == 15 and g.startswith("44") for g in c.geo_ids)
 
 
-def test_categories_match_registry(raw):
-    c = pl94171.read(state("44"), "2020")
-    assert c.categories == [cat["id"] for cat in load("race_ethnicity")["categories"]]
+def test_every_registry_category_has_a_p2_field_and_every_year_has_blocks():
+    assert set(pl94171.FIELDS) == set(RACE.category_ids)
+    assert set(pl94171.YEARS) == set(tiger.BLOCKS) >= set(RACE.periods)
+
+
+def test_columns_follow_registry_order(raw):
+    assert pl94171.read(RACE, state("44"), "2020").categories == RACE.category_ids
 
 
 def test_count_table_round_trips(raw, tmp_path):
-    c = pl94171.read(state("44"), "2010")
+    c = pl94171.read(RACE, state("44"), "2010")
     c.write(tmp_path / "c.parquet")
     back = Counts.read(tmp_path / "c.parquet")
     assert back.geo_ids == c.geo_ids and back.categories == c.categories

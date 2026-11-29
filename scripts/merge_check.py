@@ -1,11 +1,12 @@
-"""Check that the parallel build gives the same dots and the same tiles as a single build.
+"""Check that splitting the build across processes changes nothing.
 
-Builds the Rhode Island race layer both ways into a temporary folder (the placement reuses the
-built count tables), then compares:
-  1. the merged dots: same keys, positions, categories and period masks;
-  2. the tiles: the same tile addresses, and in every tile the same features inside its extent
-     (buffer copies of neighbouring dots are left out, since split parts cannot see across).
-Exit 0 when both match. Usage: uv run python scripts/merge_check.py [--workers 6]
+Places the Rhode Island race layer with one worker and with several (from the built count
+tables), then tiles it in zoom-8 parts and, as an independent oracle, in one Tippecanoe run.
+Passes when:
+  1. the merged dots match: same keys, positions, categories and period masks;
+  2. the tiles match: the same tile addresses, and in every tile the same features inside its
+     extent (buffer copies of neighbouring dots are left out, since split parts cannot see across).
+Usage: uv run python scripts/merge_check.py [--workers 6]
 """
 
 import gzip
@@ -16,15 +17,17 @@ from pathlib import Path
 
 import mapbox_vector_tile
 import numpy as np
-import pyarrow.parquet as pq
 from pmtiles.reader import MmapSource, Reader, all_tiles
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from dotmap import parallel, registry, tiles  # noqa: E402
+from dotmap import registry, tiles  # noqa: E402
+from dotmap.counts import Counts  # noqa: E402
+from dotmap.data import BUILD  # noqa: E402
+from dotmap.dots import merge, place_layer  # noqa: E402
+from dotmap.states import state  # noqa: E402
 
 LAYER = "race_ethnicity"
-SRC = ROOT / "data" / "build" / "44" / LAYER
 
 
 def features(path: Path) -> dict:
@@ -34,10 +37,9 @@ def features(path: Path) -> dict:
         for zxy, data in all_tiles(r.get_bytes):
             layer = mapbox_vector_tile.decode(gzip.decompress(data))["dots"]
             ext = layer["extent"]
-            feats = sorted((g["geometry"]["coordinates"][0], g["geometry"]["coordinates"][1],
-                            g["properties"]["c"], g["properties"]["m"]) for g in layer["features"]
-                           if 0 <= g["geometry"]["coordinates"][0] < ext and 0 <= g["geometry"]["coordinates"][1] < ext)
-            out[zxy] = feats
+            out[zxy] = sorted((g["geometry"]["coordinates"][0], g["geometry"]["coordinates"][1],
+                               g["properties"]["c"], g["properties"]["m"]) for g in layer["features"]
+                              if 0 <= g["geometry"]["coordinates"][0] < ext and 0 <= g["geometry"]["coordinates"][1] < ext)
     return out
 
 
@@ -46,26 +48,39 @@ def sorted_rows(t):
     return {c: t.column(c).to_numpy()[order] for c in ("key", "x", "y", "c", "m")}
 
 
+def timed(label, fn):
+    t = time.time()
+    out = fn()
+    print(f"{label}: {time.time() - t:.0f}s", flush=True)
+    return out
+
+
 def main(argv):
     workers = int(argv[argv.index("--workers") + 1]) if "--workers" in argv else 6
-    reg = registry.load(LAYER)
-    single = pq.read_table(SRC / "dots.parquet")
+    st, layer = state("44"), registry.load(LAYER)
+    counts = [Counts.read(BUILD / st.fips / LAYER / "counts" / f"{p}.parquet") for p in layer.periods]
+    one = timed("placement, 1 worker", lambda: merge(place_layer(st, layer, counts, workers=1)))
+    many = timed(f"placement, {workers} workers", lambda: merge(place_layer(st, layer, counts, workers=workers)))
+    a, b = sorted_rows(one), sorted_rows(many)
+    same_dots = all(np.array_equal(a[c], b[c]) for c in a)
+    print(f"dots: {one.num_rows:,} and {many.num_rows:,}, identical: {same_dots}")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        res = parallel.build_parallel("44", LAYER, SRC / "counts", tmp / "parallel", workers)
-        a, b = sorted_rows(single), sorted_rows(res["table"])
-        same_dots = all(np.array_equal(a[c], b[c]) for c in a)
-        print(f"dots: single {single.num_rows:,}, parallel {res['table'].num_rows:,}, identical: {same_dots}")
-        t = time.time()
-        tiles.build(single, tmp / "single.pmtiles", reg)
-        print(f"single-process tiling took {time.time() - t:.0f}s; parallel tiling took {res['tile_seconds']:.0f}s"
-              f" in {res['tiles']['parts']} parts; parallel placement took {res['place_seconds']:.0f}s")
-        fs, fp = features(tmp / "single.pmtiles"), features(tmp / "parallel" / "dots.pmtiles")
-        diff = [k for k in fs.keys() | fp.keys() if fs.get(k) != fp.get(k)]
-        n = sum(len(v) for v in fs.values())
-        print(f"tiles: single {len(fs)}, parallel {len(fp)}, features {n:,}, tiles that differ: {len(diff)}")
-        for k in sorted(diff)[:5]:
-            print(f"  differs at z{k[0]}/{k[1]}/{k[2]}: {len(fs.get(k, []))} vs {len(fp.get(k, []))} features")
+        facts = timed(f"split tiling, {workers} workers",
+                      lambda: tiles.build(many, tmp / "split.pmtiles", layer.title, workers))
+
+        def oracle():
+            maxzoom, _, mz = tiles.plan(many)
+            tiles.write_geojsonseq(many, mz, tmp / "all.geojsonseq")
+            return tiles.tippecanoe(tmp / "all.geojsonseq", tmp / "single.pmtiles", layer.title, tiles.MINZOOM, maxzoom)
+
+        timed("one Tippecanoe run", oracle)
+        fs, fp = features(tmp / "single.pmtiles"), features(tmp / "split.pmtiles")
+    diff = [k for k in fs.keys() | fp.keys() if fs.get(k) != fp.get(k)]
+    print(f"tiles: single {len(fs)}, split {len(fp)} from {facts['parts']} parts, "
+          f"features {sum(len(v) for v in fs.values()):,}, tiles that differ: {len(diff)}")
+    for k in sorted(diff)[:5]:
+        print(f"  differs at z{k[0]}/{k[1]}/{k[2]}: {len(fs.get(k, []))} vs {len(fp.get(k, []))} features")
     ok = same_dots and not diff
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1

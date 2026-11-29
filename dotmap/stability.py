@@ -13,7 +13,7 @@ import zipfile
 
 import numpy as np
 
-from .fetch import relationship_file
+from .tiger import relationship_file
 
 GRID = 0.005
 
@@ -77,11 +77,12 @@ def pair(a, b, unchanged: dict[str, str] | None = None) -> dict:
     return out
 
 
-def report(st, reg: dict, periods: list) -> dict:
+def report(st, layer, periods: list) -> dict:
     res = {}
     for a, b in zip(periods, periods[1:]):
         unchanged = None
-        if reg.get("geography") == "block" and (a.period, b.period) == ("2010", "2020"):
+        # The one relationship file in use: decennial blocks, 2010 to 2020.
+        if layer.geography == "block" and (a.period, b.period) == ("2010", "2020"):
             unchanged = unchanged_2020_blocks(st)
         res[f"{a.period}->{b.period}"] = pair(a, b, unchanged)
     return res

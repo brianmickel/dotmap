@@ -129,7 +129,7 @@ Each entry gives the context, the decision, the options that lost, and the evide
 
 **Evidence.**
 - The race layer's largest tile fell from 480 KB to 244 KB, and its tiles from 21.8 MB to 15.0 MB.
-- Split builds give tile-for-tile identical output (`scripts/merge_check.py`).
+- Split tiling gives tile-for-tile the output of one Tippecanoe run (`scripts/merge_check.py`).
 - Because the value belongs to the dot, the same dots show at a low zoom in every period.
 
 ## D10: A validated eight-colour palette, plus a highlight mode, for the race layer

@@ -1,4 +1,4 @@
-"""LEHD LODES workplace area characteristics (WAC) to count-table rows: jobs by sector group.
+"""LEHD LODES workplace area characteristics (WAC) to count tables: jobs by sector group.
 
 LODES8 reports every year on 2020 census blocks. The 20 NAICS sector columns (CNS01-CNS20)
 sum to all jobs (C000), so grouping them keeps categories mutually exclusive and exhaustive.
@@ -9,11 +9,12 @@ import gzip
 
 import numpy as np
 
+from .. import tiger
 from ..counts import Counts
-from ..fetch import fetch_lodes_wac, fetch_tabblock, lodes_wac_file
+from ..data import RAW, download
 from ..states import State
-from . import pl94171
 
+URL = "https://lehd.ces.census.gov/data/lodes/LODES8"
 GROUPS = {
     "goods": ["CNS01", "CNS02", "CNS03", "CNS04", "CNS05"],
     "trade_transport": ["CNS06", "CNS07", "CNS08"],
@@ -24,26 +25,32 @@ GROUPS = {
     "other_services": ["CNS19"],
     "public_admin": ["CNS20"],
 }
-CATEGORIES = list(GROUPS)
+
+
+def wac_file(st: State, year: str):
+    a = st.abbr.lower()
+    return RAW / "lodes" / "LODES8" / a / "wac" / f"{a}_wac_S000_JT00_{year}.csv.gz"
 
 
 def fetch(st: State, year: str) -> None:
-    fetch_lodes_wac(st, year)
-    fetch_tabblock(st, "2020")
+    p = wac_file(st, year)
+    download(f"{URL}/{st.abbr.lower()}/wac/{p.name}", p)
+    tiger.fetch_blocks(st, "2020")
 
 
-def read(st: State, year: str) -> Counts:
+def read(layer, st: State, year: str) -> Counts:
+    groups = [GROUPS[c] for c in layer.category_ids]
     geo_ids, rows = [], []
-    with gzip.open(lodes_wac_file(st, year), "rt") as fh:
+    with gzip.open(wac_file(st, year), "rt") as fh:
         for r in csv.DictReader(fh):
-            cells = [sum(int(r[c]) for c in cols) for cols in GROUPS.values()]
+            cells = [sum(int(r[c]) for c in cols) for cols in groups]
             if sum(cells) != int(r["C000"]):
                 raise ValueError(f"{year} block {r['w_geocode']}: sectors sum to {sum(cells)}, C000 is {r['C000']}")
             geo_ids.append(r["w_geocode"])
             rows.append(cells)
-    return Counts("jobs_by_sector", "job", year, "tabblock2020", "LODES8:WAC:S000:JT00",
-                  CATEGORIES, geo_ids, np.array(rows, dtype=np.int64))
+    return Counts(layer.id, layer.unit, year, "tabblock2020", "LODES8:WAC:S000:JT00",
+                  layer.category_ids, geo_ids, np.array(rows, dtype=np.int64))
 
 
 def geometry(st: State, year: str) -> dict:
-    return pl94171.geometry(st, "2020")
+    return tiger.blocks(st, "2020")

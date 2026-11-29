@@ -1,6 +1,6 @@
 import numpy as np
 
-from dotmap.build import PeriodDots, merge
+from dotmap.dots import PeriodDots, merge
 from dotmap.stability import pair
 
 

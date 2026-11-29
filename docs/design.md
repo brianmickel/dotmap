@@ -209,9 +209,9 @@ Costs are in the [cost model](cost-model.md).
 
 ### National build
 
-A national build splits the work two ways, and both splits give exactly the output of a single process (`scripts/merge_check.py`; `dotmap build --workers N`):
+The build splits its work two ways, always; `dotmap build --workers N` sets how many processes run the parts, and one worker runs them in turn. `scripts/merge_check.py` checks that several workers give the same dots as one, and that the split tiles match one Tippecanoe run over all dots:
 
-- **Placement by county.** Each area's dots depend only on that area and the shared field, so counties are placed in separate processes and concatenated. The merged dots match a single build exactly: same keys, positions, groups and period masks.
+- **Placement by county.** Each area's dots depend only on that area and the shared field, so each county is one job, and the jobs' dots are concatenated. Before this split, a whole-state build was checked against it: same keys, positions, groups and period masks.
 - **Tiling by zoom-8 tile.** Every tile from zoom 8 to 14 lies inside one zoom-8 tile, so the parts never share a tile. Zooms 4 to 7 are tiled once from the few dots shown there. That run also goes to zoom 14 and keeps only zooms 4 to 7, because Tippecanoe rounds coordinates to the run's maximum zoom. Thinning fractions are computed once from all dots, so every part thins identically. `tile-join` merges the parts.
 
 Nationally, the race layer for four periods would have about 540 million distinct dots, spread over roughly 1,000 zoom-8 tiles for the lower 48 states. The single-process tiling rate measured in Rhode Island (about 84 µs per dot) puts one process at about 13 hours; the parts are independent, so time falls with the number of cores. These are estimates from one state; see the [cost model](cost-model.md#build-time).

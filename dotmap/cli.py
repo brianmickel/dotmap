@@ -7,22 +7,21 @@
 import argparse
 import sys
 
-from . import registry
-from .build import adapter, build_layer
-from .fetch import fetch_buildings, fetch_relationship, state_bounds
+from . import registry, tiger
+from .build import build_layer
+from .regions import fetch_buildings
 from .states import state
 
 
-def fetch(st, layers):
-    for layer in layers:
-        reg = registry.load(layer)
-        ad = adapter(reg)
-        for period in reg["periods"]:
-            print(f"fetch {layer} {period}", flush=True)
-            ad.fetch(st, period)
-    fetch_relationship(st)
+def fetch(st, layer_ids):
+    for layer_id in layer_ids:
+        layer = registry.load(layer_id)
+        for period in layer.periods:
+            print(f"fetch {layer.id} {period}", flush=True)
+            layer.source.fetch(st, period)
+    tiger.fetch_relationship(st)
     print("fetch building footprints", flush=True)
-    fetch_buildings(st, state_bounds(st))
+    fetch_buildings(st, tiger.state_bounds(st))
 
 
 def main(argv=None):
@@ -31,7 +30,7 @@ def main(argv=None):
     for name in ("fetch", "build"):
         s = sub.add_parser(name)
         s.add_argument("--state", required=True, help="two-digit FIPS code, such as 44")
-        s.add_argument("layers", nargs="+")
+        s.add_argument("layers", nargs="+", help=f"layer ids: {', '.join(registry.known())}")
         if name == "build":
             s.add_argument("--no-buildings", action="store_true", help="place in whole areas, ignoring footprints")
             s.add_argument("--workers", type=int, default=1, help="processes for placement and tiling (default 1)")
@@ -40,8 +39,8 @@ def main(argv=None):
     if a.cmd == "fetch":
         fetch(st, a.layers)
     else:
-        for layer in a.layers:
-            build_layer(st, layer, use_buildings=not a.no_buildings, workers=a.workers,
+        for layer_id in a.layers:
+            build_layer(st, layer_id, use_buildings=not a.no_buildings, workers=a.workers,
                         log=lambda m: print(m, flush=True))
     return 0
 

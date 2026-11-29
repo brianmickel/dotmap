@@ -5,12 +5,18 @@ from its key, and each zoom keeps the dots whose value falls below one fraction 
 the densest tile at that zoom holds at most MAX_FEATURES dots. Because the fraction is one number
 per zoom and the value belongs to the dot, the result is the same however the build is split,
 leaves no density seams between parts, and keeps the same dots at a zoom in every period.
+
+Tiling is split by the zoom-8 tile each dot falls in: every tile from zoom 8 up lies inside one
+zoom-8 tile, so the parts never share a tile. Zooms 4 to 7 come from one more run over the few
+dots shown there. That run also goes to full zoom and is cut back, because Tippecanoe rounds
+coordinates to a run's maximum zoom. tile-join merges the parts. The parts run in a pool of
+`workers` processes; the result matches one Tippecanoe run over all dots (scripts/merge_check.py).
 """
 
-import math
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -18,22 +24,16 @@ import pyarrow as pa
 from pmtiles.reader import MmapSource, Reader, all_tiles
 
 from .field import mix, unit_interval
+from .mercator import tile_index
 
 MINZOOM, MAXZOOM = 4, 14  # MAXZOOM is the lowest full-detail zoom; dense areas raise it (see full_zoom)
 HIGHEST_FULL_ZOOM = 17
+SPLIT_ZOOM = 8
 MAX_FEATURES = 50_000  # per tile below full zoom; about 300 KB at the measured 5-7 bytes per dot
 MAX_FULL_FEATURES = 150_000  # per tile at full zoom, which keeps every dot; Tippecanoe failed at 400,000
 TIPPECANOE_FLAGS = ["-l", "dots", "-r1", "--no-feature-limit"]
+ATTRIBUTION = "U.S. Census Bureau; Microsoft building footprints"
 THIN_SALT = np.uint64(0x7417)
-
-
-def tile_index(x: np.ndarray, y: np.ndarray, z: int) -> np.ndarray:
-    """Web Mercator tile of each point at zoom z, packed into one int64."""
-    n = 1 << z
-    tx = np.clip(((x + 180.0) / 360.0 * n).astype(np.int64), 0, n - 1)
-    s = np.sin(np.radians(y))
-    ty = np.clip(((0.5 - np.log((1 + s) / (1 - s)) / (4 * math.pi)) * n).astype(np.int64), 0, n - 1)
-    return tx * n + ty
 
 
 def full_zoom(x: np.ndarray, y: np.ndarray) -> int:
@@ -65,11 +65,17 @@ def minzooms(keys: np.ndarray, fractions: dict[int, float]) -> np.ndarray:
     return mz
 
 
+def plan(table: pa.Table) -> tuple[int, dict[int, float], np.ndarray]:
+    """The full-detail zoom, the keep fraction per zoom, and each dot's lowest zoom."""
+    x, y = table.column("x").to_numpy(), table.column("y").to_numpy()
+    maxzoom = full_zoom(x, y)
+    fractions = keep_fractions(x, y, maxzoom)
+    return maxzoom, fractions, minzooms(table.column("key").to_numpy(), fractions)
+
+
 def write_geojsonseq(table: pa.Table, mz: np.ndarray, path: Path) -> None:
-    x = table.column("x").to_numpy()
-    y = table.column("y").to_numpy()
-    c = table.column("c").to_numpy()
-    m = table.column("m").to_numpy()
+    x, y = table.column("x").to_numpy(), table.column("y").to_numpy()
+    c, m = table.column("c").to_numpy(), table.column("m").to_numpy()
     with open(path, "w") as fh:
         for i in range(0, x.size, 200_000):
             sl = slice(i, i + 200_000)
@@ -80,24 +86,46 @@ def write_geojsonseq(table: pa.Table, mz: np.ndarray, path: Path) -> None:
                                               mz[sl].tolist()))
 
 
-def tippecanoe(src: Path, out: Path, title: str, minzoom: int, maxzoom: int) -> None:
+def tippecanoe(src: Path, out: Path, title: str, minzoom: int, maxzoom: int) -> Path:
     if shutil.which("tippecanoe") is None:
         raise RuntimeError("tippecanoe is not installed (brew install tippecanoe)")
-    cmd = ["tippecanoe", "-q", "-f", "-o", str(out), "-n", title,
-           "-A", "U.S. Census Bureau; Microsoft building footprints",
-           "-Z", str(minzoom), "-z", str(maxzoom), *TIPPECANOE_FLAGS, str(src)]
-    subprocess.run(cmd, check=True)
+    subprocess.run(["tippecanoe", "-q", "-f", "-o", str(out), "-n", title, "-A", ATTRIBUTION,
+                    "-Z", str(minzoom), "-z", str(maxzoom), *TIPPECANOE_FLAGS, str(src)], check=True)
+    return out
 
 
-def plan(table: pa.Table) -> tuple[int, dict[int, float], np.ndarray]:
-    """The full-detail zoom, the keep fraction per zoom, and each dot's lowest zoom."""
-    x, y = table.column("x").to_numpy(), table.column("y").to_numpy()
-    maxzoom = full_zoom(x, y)
-    fractions = keep_fractions(x, y, maxzoom)
-    return maxzoom, fractions, minzooms(table.column("key").to_numpy(), fractions)
+def _tippecanoe(job: tuple) -> Path:
+    return tippecanoe(*job)
 
 
-def tile_stats(path: Path, fractions: dict[int, float], parts: int) -> dict:
+def build(table: pa.Table, out: Path, title: str, workers: int = 1) -> dict:
+    """Tile the dots in parts split by zoom-8 tile, join them into `out`, and return tile facts."""
+    maxzoom, fractions, mz = plan(table)
+    part = tile_index(table.column("x").to_numpy(), table.column("y").to_numpy(), SPLIT_ZOOM)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        jobs = []
+        for name, sel, lo in [*((f"p{k}", part == k, SPLIT_ZOOM) for k in np.unique(part).tolist()),
+                              ("low", mz < SPLIT_ZOOM, MINZOOM)]:
+            src = tmp / f"{name}.geojsonseq"
+            write_geojsonseq(table.filter(pa.array(sel)), mz[sel], src)
+            jobs.append((src, tmp / f"{name}.pmtiles", title, lo, maxzoom))
+        if workers == 1:
+            outs = [_tippecanoe(j) for j in jobs]
+        else:
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                outs = list(pool.map(_tippecanoe, jobs))
+        low = tmp / "low_cut.pmtiles"
+        subprocess.run(["tile-join", "-q", "-f", "-z", str(SPLIT_ZOOM - 1), "-o", str(low), str(outs[-1])], check=True)
+        joined = tmp / "joined.pmtiles"
+        subprocess.run(["tile-join", "-q", "-f", "--no-tile-size-limit", "-o", str(joined),
+                        *map(str, outs[:-1]), str(low)], check=True)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(joined, out)
+    return stats(out, fractions, parts=len(jobs))
+
+
+def stats(path: Path, fractions: dict[int, float], parts: int) -> dict:
     per_zoom = {}
     with open(path, "rb") as f:
         r = Reader(MmapSource(f))
@@ -111,16 +139,3 @@ def tile_stats(path: Path, fractions: dict[int, float], parts: int) -> dict:
         "keep_fraction_by_zoom": {str(z): round(float(f), 6) for z, f in sorted(fractions.items())},
         "tippecanoe_flags": TIPPECANOE_FLAGS, "parts": parts,
     }
-
-
-def build(table: pa.Table, out: Path, reg: dict) -> dict:
-    """Tile the dots in one Tippecanoe run."""
-    maxzoom, fractions, mz = plan(table)
-    with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / "dots.geojsonseq"
-        write_geojsonseq(table, mz, src)
-        tmp_out = Path(tmp) / "dots.pmtiles"
-        tippecanoe(src, tmp_out, reg["title"], MINZOOM, maxzoom)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(tmp_out, out)
-    return tile_stats(out, fractions, parts=1)
