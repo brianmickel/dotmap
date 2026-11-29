@@ -1,0 +1,80 @@
+{
+  "id": "jobs_by_sector",
+  "title": "Jobs by sector",
+  "unit": "job",
+  "unit_plural": "jobs",
+  "adapter": "lodes",
+  "periods": [
+    "2002",
+    "2003",
+    "2004",
+    "2005",
+    "2006",
+    "2007",
+    "2008",
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2013",
+    "2014",
+    "2015",
+    "2016",
+    "2017",
+    "2018",
+    "2019",
+    "2020",
+    "2021",
+    "2022",
+    "2023",
+    "2024"
+  ],
+  "geography": "block",
+  "notes": [
+    "Jobs are counted at the workplace block, from LEHD LODES version 8, all on 2020 blocks.",
+    "LODES adds noise to protect employers; small blocks are approximate.",
+    "Sector groups combine the 20 NAICS sectors."
+  ],
+  "categories": [
+    {
+      "id": "goods",
+      "label": "Goods: farming, mining, utilities, construction, manufacturing",
+      "color": "#ff9802"
+    },
+    {
+      "id": "trade_transport",
+      "label": "Trade, transport and warehousing",
+      "color": "#2a568e"
+    },
+    {
+      "id": "office",
+      "label": "Information, finance, professional and business services",
+      "color": "#48d193"
+    },
+    {
+      "id": "education",
+      "label": "Education",
+      "color": "#8a61d6"
+    },
+    {
+      "id": "health",
+      "label": "Health care and social assistance",
+      "color": "#94392b"
+    },
+    {
+      "id": "leisure",
+      "label": "Arts, accommodation and food",
+      "color": "#d66297"
+    },
+    {
+      "id": "other_services",
+      "label": "Other services",
+      "color": "#967b28"
+    },
+    {
+      "id": "public_admin",
+      "label": "Public administration",
+      "color": "#16c4f3"
+    }
+  ]
+}

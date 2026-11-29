@@ -135,3 +135,18 @@ def fetch_buildings(st: State, bounds: tuple[float, float, float, float]) -> lis
     for r in sorted(rows, key=lambda r: r["QuadKey"]):
         out.append(download(r["Url"], buildings_dir(st) / f"{r['QuadKey']}.csv.gz"))
     return out
+
+
+# ---- LEHD LODES (version 8, on 2020 blocks) ----------------------------------------------------
+
+LODES = "https://lehd.ces.census.gov/data/lodes/LODES8"
+
+
+def lodes_wac_file(st: State, year: str) -> Path:
+    return RAW / "lodes" / "LODES8" / st.abbr.lower() / "wac" / f"{st.abbr.lower()}_wac_S000_JT00_{year}.csv.gz"
+
+
+def fetch_lodes_wac(st: State, year: str) -> Path:
+    p = lodes_wac_file(st, year)
+    return download(f"{LODES}/{st.abbr.lower()}/wac/{p.name}", p)
+
