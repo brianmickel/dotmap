@@ -20,7 +20,7 @@ import pyarrow.parquet as pq
 from . import contract, registry, stability, tiles
 from .counts import Counts
 from .data import BUILD
-from .dots import SEED, PeriodDots, merge, place_layer
+from .dots import SEED, PeriodDots, merge, merge_tables, place_layer
 from .field import CELL
 from .states import STATES, State
 
@@ -119,10 +119,8 @@ def build_national(layer_id: str, workers: int = 1, log=print) -> Path:
     for st, p in placed:
         if [(q["id"], q["bit"]) for q in p["periods"]] != shape:
             raise ValueError(f"{layer_id}: {st.abbr} has periods {[q['id'] for q in p['periods']]}, others have {[i for i, _ in shape]}")
-    table = pa.concat_tables(tables)
-    if len(np.unique(table.column("key").to_numpy())) != table.num_rows:
-        raise ValueError(f"{layer_id}: two states placed a dot with the same key")
-    log(f"{layer_id}: {table.num_rows:,} dots from {len(placed)} states")
+    table = merge_tables(tables)
+    log(f"{layer_id}: {table.num_rows:,} distinct dots from {len(placed)} states")
     national = {
         "periods": [_sum_periods([p["periods"][i] for _, p in placed]) for i in range(len(shape))],
         "stability": {"by_state": {st.abbr: p["stability"] for st, p in placed}},

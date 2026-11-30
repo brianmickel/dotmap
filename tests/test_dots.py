@@ -2,10 +2,12 @@ import sys
 import types
 
 import numpy as np
+import pyarrow as pa
+import pytest
 import shapely
 
 from dotmap.counts import Counts
-from dotmap.dots import PeriodDots, merge, place_layer
+from dotmap.dots import PeriodDots, merge, merge_tables, place_layer
 from dotmap.registry import Category, Layer
 from dotmap.states import state
 
@@ -49,3 +51,20 @@ def test_place_layer_places_every_unit_in_every_county_and_skips_suppressed(monk
     assert np.bincount(p10.geo, minlength=2).tolist() == [35, 12]
     t = merge([p10, p20]).to_pydict()
     assert sum(m == 3 for m in t["m"]) >= 10 + 5 + 30  # growth keeps the earlier dots
+
+
+def _table(keys, masks, cats):
+    keys = np.array(keys, np.uint64)
+    return pa.table({"x": keys * 1e-6, "y": keys * 2e-6, "c": np.array(cats, np.int16),
+                     "m": np.array(masks, np.uint32), "key": keys})
+
+
+def test_merge_tables_combines_one_dot_from_two_states_in_different_periods():
+    # Key 5 is placed by one state in 2000 and 2010 (mask 3) and by its neighbour in 2020 (mask 4).
+    t = merge_tables([_table([1, 5], [7, 3], [0, 2]), _table([5, 9], [4, 4], [2, 1])]).to_pydict()
+    assert dict(zip(t["key"], t["m"])) == {1: 7, 5: 7, 9: 4}
+
+
+def test_merge_tables_refuses_one_dot_in_two_states_in_the_same_period():
+    with pytest.raises(ValueError, match="same period"):
+        merge_tables([_table([5], [4], [2]), _table([5], [4], [2])])

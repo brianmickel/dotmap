@@ -152,3 +152,27 @@ def merge(periods: list[PeriodDots]) -> pa.Table:
         if (n := int(((mask >> i) & 1).sum())) != p.key.size:
             raise ValueError(f"{p.period}: {p.key.size - n} dots share a key with another dot in the same period")
     return pa.table({"x": xs[first], "y": ys[first], "c": cs[first], "m": mask, "key": uniq})
+
+
+def merge_tables(tables: list[pa.Table]) -> pa.Table:
+    """Merged dot tables (one per state) as one, with one row per distinct dot.
+
+    Census blocks are redrawn each decade, so along a state border one state's 2000 or 2010 block
+    can overlap the neighbour's 2020 block, and both states can place the same candidate (same
+    key, so the same position and group) in different periods. That is one dot present in both
+    periods, as within a state, so its period masks are combined. Two tables claiming one key in
+    the same period would lose a dot, and raise.
+    """
+    if not tables:
+        raise ValueError("no tables to merge")
+    t = pa.concat_tables(tables)
+    keys, masks = t.column("key").to_numpy(), t.column("m").to_numpy()
+    uniq, first, inv = np.unique(keys, return_index=True, return_inverse=True)
+    mask = np.zeros(uniq.size, np.uint32)
+    np.bitwise_or.at(mask, inv, masks)
+    for bit in range(MAX_PERIODS):
+        before = int(((masks >> bit) & 1).sum())
+        if before and int(((mask >> bit) & 1).sum()) != before:
+            raise ValueError(f"period bit {bit}: two tables placed the same dot in the same period")
+    take = lambda name: t.column(name).to_numpy()[first]
+    return pa.table({"x": take("x"), "y": take("y"), "c": take("c"), "m": mask, "key": uniq})
