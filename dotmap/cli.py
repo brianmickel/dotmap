@@ -1,7 +1,9 @@
 """Command line: `dotmap fetch` and `dotmap build`.
 
-  dotmap fetch --state 44 race_ethnicity [layer ...]
+  dotmap fetch --state RI race_ethnicity [layer ...]
   dotmap build --state 44 race_ethnicity [layer ...] [--no-buildings] [--workers N]
+
+Arguments are checked before any work starts, so a typo never costs a build.
 """
 
 import argparse
@@ -11,6 +13,20 @@ from . import registry, tiger
 from .build import build_layer
 from .regions import fetch_buildings
 from .states import state
+
+
+def _state(code: str):
+    try:
+        return state(code)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
+def _workers(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
 
 
 def fetch(st, layer_ids):
@@ -29,18 +45,19 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("fetch", "build"):
         s = sub.add_parser(name)
-        s.add_argument("--state", required=True, help="two-digit FIPS code, such as 44")
-        s.add_argument("layers", nargs="+", help=f"layer ids: {', '.join(registry.known())}")
+        s.add_argument("--state", required=True, type=_state, help="FIPS code (44) or postal code (RI)")
+        s.add_argument("layers", nargs="+", choices=registry.known(), metavar="LAYER",
+                       help=f"one or more of: {', '.join(registry.known())}")
         if name == "build":
             s.add_argument("--no-buildings", action="store_true", help="place in whole areas, ignoring footprints")
-            s.add_argument("--workers", type=int, default=1, help="processes for placement and tiling (default 1)")
+            s.add_argument("--workers", type=_workers, default=1, help="processes for placement and tiling (default 1)")
     a = p.parse_args(argv)
-    st = state(a.state)
+    layers = list(dict.fromkeys(a.layers))  # each layer once, in the order given
     if a.cmd == "fetch":
-        fetch(st, a.layers)
+        fetch(a.state, layers)
     else:
-        for layer_id in a.layers:
-            build_layer(st, layer_id, use_buildings=not a.no_buildings, workers=a.workers,
+        for layer_id in layers:
+            build_layer(a.state, layer_id, use_buildings=not a.no_buildings, workers=a.workers,
                         log=lambda m: print(m, flush=True))
     return 0
 
