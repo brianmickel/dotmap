@@ -1,0 +1,62 @@
+/* Layout and the map-specific pieces. Pico (scoped to .pico) styles the controls and type. */
+html, body, #map { margin: 0; height: 100%; }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.pico.panel {
+  --pico-font-size: 14px;
+  --pico-spacing: 0.75rem;
+  --pico-form-element-spacing-vertical: 0.4rem;
+  --pico-form-element-spacing-horizontal: 0.6rem;
+  position: absolute; z-index: 2; box-sizing: border-box;
+  background: var(--pico-background-color); color: var(--pico-color);
+  border-radius: var(--pico-border-radius); box-shadow: 0 1px 6px rgba(0, 0, 0, .2);
+  font-size: var(--pico-font-size); line-height: 1.4;
+}
+
+/* The legend: top left. */
+#legend-panel { top: 12px; left: 12px; width: 300px; max-height: calc(100% - 140px); overflow: auto; padding: 12px 14px; }
+#legend-panel label { font-weight: 600; margin-bottom: 4px; }
+#legend-panel select { margin-bottom: 8px; font-size: 15px; padding-top: 6px; padding-bottom: 6px; }
+#legend-details { margin: 0; }
+#legend-details > summary { color: var(--pico-muted-color); margin-bottom: 6px; }
+#legend { list-style: none; padding: 0; margin: 0; }
+#legend li { list-style: none; margin: 0; padding: 0; }
+#legend li button {
+  display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; width: 100%;
+  border: 0; background: none; color: inherit; padding: 3px 4px; margin: 0; text-align: left;
+  font-size: inherit; border-radius: 4px; box-shadow: none;
+}
+#legend li button:hover, #legend li button:focus-visible { background: var(--pico-secondary-background); background: #f0f2f5; }
+#legend li button[aria-pressed="true"] { background: #e6eefb; font-weight: 600; }
+#legend li.dimmed button { color: var(--pico-muted-color); }
+#legend li.dimmed .swatch { opacity: 0.35; }
+#legend .swatch { width: 12px; height: 12px; border-radius: 50%; }
+#legend .count { color: var(--pico-muted-color); font-variant-numeric: tabular-nums; }
+#clear { margin-top: 8px; width: 100%; padding: 4px; }
+#about { margin: 10px 0 0; color: var(--pico-muted-color); font-size: 13px; }
+#about h2 { font-size: 13px; margin: 0; color: var(--pico-color); }
+#about ul { padding-left: 18px; margin: 6px 0 0; }
+#about li { list-style: disc; margin: 2px 0; }
+#error { color: var(--pico-del-color); margin: 0 0 8px; }
+
+/* The timeline: its own card, bottom centre, above the map's attribution. */
+#timeline-panel {
+  bottom: 36px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px));
+  display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; padding: 10px 16px 6px;
+}
+#timeline-panel[hidden] { display: none; }
+#play { min-width: 76px; margin: 0; }
+#timeline { display: grid; grid-template-columns: 1fr; }
+#period { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+#time { margin: 4px 0 0; }
+#ticks { position: relative; height: 16px; margin: 0 8px; font-size: 11px; color: var(--pico-muted-color); }
+#ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+#ticks span:first-child { transform: translateX(-8px); }
+#ticks span:last-child:not(:first-child) { transform: translateX(calc(-100% + 8px)); }
+
+@media (max-width: 640px) {
+  /* Legend across the top, collapsed by the page script; timeline across the bottom. */
+  #legend-panel { left: 8px; right: 8px; top: 8px; width: auto; max-height: 45%; padding: 10px 12px; }
+  #timeline-panel { bottom: 28px; width: calc(100% - 16px); }
+}

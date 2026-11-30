@@ -32,8 +32,28 @@ jobs:
       # Tests that need downloaded census data skip here; the acceptance gate (make accept) runs them.
       - name: Test
         run: uv run pytest -q -rs
-      - name: Check the viewer's and the Worker's JavaScript parse
-        run: node --check viewer/app.js && node --check site/src/index.js
+
+  site:
+    name: Site types and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: The generated contract matches the schema
+        run: npm run contract && git diff --exit-code -- src/
+      - run: npm run typecheck
+      - run: npm run build
 
   commits:
     name: Conventional commit subjects

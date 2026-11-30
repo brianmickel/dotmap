@@ -15,3 +15,6 @@ node_modules/
 
 # OS
 .DS_Store
+
+# Site build output
+site/dist/

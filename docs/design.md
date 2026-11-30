@@ -189,10 +189,13 @@ Colour proportions hold at every zoom, the same dots show at a zoom in every per
 
 ### Viewer
 
-The viewer (`viewer/`) is plain MapLibre GL JS 6 with the PMTiles protocol. It reads everything from the build's `index.json` and each layer's manifest, so it holds nothing layer-specific.
+The viewer (`site/viewer/`) is MapLibre GL JS 6 in strict TypeScript, styled with Pico CSS and built by Vite. It reads everything from the build's `index.json` and each layer's manifest, so it holds nothing layer-specific.
+
+- **Contract.** Manifests and indexes follow one JSON Schema (`dotmap/contract/build.schema.json`). The pipeline validates every file against it before writing; the viewer's types and its runtime checks are generated from it, so a file that reaches the viewer's code has the shape its types claim.
+- **Tiles.** The Worker serves each tile at `/tiles/<area>/<layer>/<archive>/<z>/<x>/<y>.mvt`, read from the PMTiles archive in R2 and cached at Cloudflare's edge. Archives are named by their content (`dots-<sha12>.pmtiles`), so a cached tile can never be stale and a republish cannot mix old and new tiles.
 
 - **Fading.** Style expressions have no bitwise operators, so bit *i* of the mask is read as `floor(m / 2^i) % 2`. Between periods *i* and *i+1*, a dot's opacity is `bit_i × (1 − f) + bit_{i+1} × f`. Dots present in both stay opaque, and the rest fade in or out. One expression changes per frame and tiles never reload. This follows the change-blindness finding that in-between frames help readers notice change.
-- **Controls.** A layer menu, a timeline with play and pause, and period labels (ACS releases show as five-year spans). The legend shows each group's count in the period on screen; selecting a group highlights it and greys the rest.
+- **Controls.** A layer menu and legend (top left), and a separate timeline with play and pause (bottom centre), with period labels (ACS releases show as five-year spans). The legend shows each group's count in the period on screen; selecting a group highlights it and greys the rest.
 - **Address.** The address keeps the layer, time and highlighted group, so a view can be shared.
 - **Notes.** Notes from the manifest are shown, including that dots are placed at random within an area and that low zooms show a sample.
 - **Errors.** A requested layer missing from the build is reported, not silently replaced.

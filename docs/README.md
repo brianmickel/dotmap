@@ -17,4 +17,4 @@ Dotmap is a one-dot-per-person census map that covers many variables and animate
 
 ## Code
 
-The pipeline is in `dotmap/` and the viewer in `viewer/`; the root [README](../README.md) says how to build and view them. The first prototype is in git history at commit be1f087, described in the [prototype report](spike-rhode-island.md).
+The pipeline is in `dotmap/` and the site (viewer and Worker) in `site/`; the root [README](../README.md) says how to build and view them. The first prototype is in git history at commit be1f087, described in the [prototype report](spike-rhode-island.md).

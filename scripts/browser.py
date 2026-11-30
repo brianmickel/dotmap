@@ -16,17 +16,23 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 GPU_ARGS = ["--enable-gpu", "--ignore-gpu-blocklist"] + (["--use-angle=metal"] if sys.platform == "darwin" else [])
-READY_SECONDS = 5
+READY_SECONDS = 60  # wrangler dev bundles the Worker before it listens
 
 
 @contextmanager
-def served():
-    """Serve the repository with byte-range support on a free port; yields the base URL."""
+def served(state: str = "44"):
+    """The site as it runs on dotmap.org, run locally: the built viewer and the Worker, reading the
+    state's build from a local bucket. Yields the base URL."""
+    site = ROOT / "site"
+    subprocess.run(["npm", "run", "-s", "build"], cwd=site, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "publish.py"), "--state", state, "--local"],
+                   check=True, stdout=subprocess.DEVNULL)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "serve.py"), "--port", str(port)],
-                              stdout=subprocess.DEVNULL)
+    server = subprocess.Popen(["npx", "wrangler", "dev", "--local", "--persist-to", ".wrangler/state",
+                               "--ip", "127.0.0.1", "--port", str(port)],
+                              cwd=site, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + READY_SECONDS
         while True:
@@ -35,12 +41,12 @@ def served():
                 break
             except OSError:
                 if server.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError(f"scripts/serve.py did not start on port {port}") from None
-                time.sleep(0.1)
+                    raise RuntimeError(f"the local Worker did not start on port {port}") from None
+                time.sleep(0.2)
         yield f"http://127.0.0.1:{port}"
     finally:
         server.terminate()
-        server.wait(timeout=5)
+        server.wait(timeout=10)
 
 
 @contextmanager

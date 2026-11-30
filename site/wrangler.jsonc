@@ -1,13 +1,15 @@
-// The public site: the viewer as static assets, and the published build read from a private R2
-// bucket. Deploy with `make deploy`; publish a state's build with `make publish STATE=44`.
+// The public site: the built viewer (dist/, from `npm run build`) as static assets, and the
+// published build read from a private R2 bucket by the Worker (worker/index.ts).
+//   npm run dev      local Worker with a local bucket (fill it with `scripts/publish.py --local`)
+//   npm run deploy   build and deploy to dotmap.org
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "dotmap",
-  "main": "src/index.js",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "../viewer", "binding": "ASSETS" },
-  // "remote": `npm run dev` reads the real bucket (read-only), so local checks see published data.
-  "r2_buckets": [{ "binding": "BUILD", "bucket_name": "dotmap-build", "remote": true }],
+  "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "none" },
+  "r2_buckets": [{ "binding": "BUILD", "bucket_name": "dotmap-build" }],
+  "version_metadata": { "binding": "VERSION" },
   "routes": [{ "pattern": "dotmap.org", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
