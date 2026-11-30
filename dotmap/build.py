@@ -3,10 +3,12 @@
 Output, in data/build/<state fips>/<layer>/:
   counts/<period>.parquet  the count table for each period
   dots.parquet             one row per distinct dot: x, y, category index, period mask, key
-  dots.pmtiles             vector tiles, one feature per distinct dot, properties c and m
+  dots-<sha12>.pmtiles     vector tiles, one feature per distinct dot, properties c and m; named by
+                           content, so a published tile archive never changes under its name
   manifest.json            periods, categories, totals, stability, tile facts
 """
 
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -14,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from . import registry, stability, tiles
+from . import contract, registry, stability, tiles
 from .counts import Counts
 from .data import BUILD
 from .dots import SEED, PeriodDots, merge, place_layer
@@ -83,10 +85,12 @@ def build_layer(st: State, layer_id: str, use_buildings: bool = True, workers: i
     attribution = f"{CENSUS}; {BUILDINGS}" if use_buildings else CENSUS
     t = time.time()
     tile_facts = tiles.build(table, out / "dots.pmtiles", layer.title, attribution, workers)
+    archive = name_by_content(out / "dots.pmtiles")
+    tile_facts = {"archive": archive.name, **tile_facts}
     pq.write_table(table, out / "dots.parquet")
     manifest = {
         "layer": layer.id, "title": layer.title, "unit": layer.unit, "unit_plural": layer.unit_plural,
-        "state": st.fips, "period_span": layer.period_span, "periods": period_meta,
+        "area": st.fips, "period_span": layer.period_span, "periods": period_meta,
         "categories": layer.categories_json(), "notes": list(layer.notes), "attribution": attribution,
         "distinct_dots": table.num_rows, "stability": stab, "tiles": tile_facts,
         "moe_recorded": any(p.get("moe_recorded") for p in period_meta),
@@ -94,10 +98,24 @@ def build_layer(st: State, layer_id: str, use_buildings: bool = True, workers: i
                   "place_seconds": round(place_seconds, 1), "tile_seconds": round(time.time() - t, 1),
                   "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
     }
-    write_json(out / "manifest.json", manifest)
+    write_json(out / "manifest.json", contract.check("Manifest", manifest))
+    for old in out.glob("dots-*.pmtiles"):  # only once the manifest no longer names them
+        if old != archive:
+            old.unlink()
     write_index(st)
     log(f"{layer.id}: {table.num_rows:,} distinct dots, {tile_facts['bytes'] / 1e6:.1f} MB of tiles")
     return out
+
+
+def name_by_content(path: Path) -> Path:
+    """Rename a tile archive to dots-<first 12 hex of its SHA-256>.pmtiles; returns the new path."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    named = path.with_name(f"dots-{h.hexdigest()[:12]}.pmtiles")
+    path.replace(named)
+    return named
 
 
 def write_index(st: State) -> Path:
@@ -109,5 +127,5 @@ def write_index(st: State) -> Path:
         layers.append({"id": d["layer"], "title": d["title"], "periods": [p["id"] for p in d["periods"]]})
     layers.sort(key=lambda l: registry.menu_rank(l["id"]))
     path = root / "index.json"
-    write_json(path, {"state": st.fips, "layers": layers})
+    write_json(path, contract.check("Index", {"area": st.fips, "layers": layers}))
     return path

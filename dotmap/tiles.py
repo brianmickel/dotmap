@@ -148,6 +148,7 @@ def stats(path: Path, fractions: dict[int, float], tippecanoe_runs: int) -> dict
             n, b, big = per_zoom.get(z, (0, 0, 0))
             per_zoom[z] = (n + 1, b + len(data), max(big, len(data)))
     return {
+        "bounds": [header[k] / 1e7 for k in ("min_lon_e7", "min_lat_e7", "max_lon_e7", "max_lat_e7")],
         "minzoom": header["min_zoom"], "maxzoom": header["max_zoom"], "bytes": path.stat().st_size,
         "per_zoom": {str(z): {"tiles": n, "bytes": b, "largest": big} for z, (n, b, big) in sorted(per_zoom.items())},
         "keep_fraction_by_zoom": {str(z): round(float(f), 6) for z, f in sorted(fractions.items())},
