@@ -6,13 +6,18 @@ source columns sum into each category id.
 """
 
 import importlib
+import importlib.util
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import MISSING, asdict, dataclass
 from pathlib import Path
-from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..adapters import Adapter
 
 DIR = Path(__file__).parent
 GEOGRAPHIES = ("block", "block group")  # the finest areas an adapter can report
+MAX_PERIODS = 32  # each dot's period mask is a uint32 (decision D3)
 
 
 @dataclass(frozen=True)
@@ -41,8 +46,8 @@ class Layer:
         return [c.id for c in self.categories]
 
     @property
-    def source(self) -> ModuleType:
-        """The adapter module: fetch(st, period), read(layer, st, period), geometry(st, period)."""
+    def source(self) -> "Adapter":
+        """The adapter module (see dotmap.adapters.Adapter for its functions)."""
         return importlib.import_module(f"dotmap.adapters.{self.adapter}")
 
     def categories_json(self) -> list[dict]:
@@ -59,20 +64,28 @@ def menu_rank(layer_id: str) -> tuple:
 
 
 def load(layer: str) -> Layer:
+    """Load and check one layer file; every problem names the file."""
     p = DIR / f"{layer}.json"
     if not p.exists():
         raise ValueError(f"unknown layer {layer!r}; known layers: {', '.join(known())}")
     d = json.loads(p.read_text())
+    bad = lambda why: ValueError(f"{p.name}: {why}")
+    unknown = sorted(set(d) - set(Layer.__dataclass_fields__))
+    if unknown:
+        raise bad(f"unknown fields {unknown}")
+    required = [k for k, f in Layer.__dataclass_fields__.items() if f.default is MISSING]
+    if missing := [k for k in required if k not in d]:
+        raise bad(f"missing fields {missing}")
     if d["id"] != layer:
-        raise ValueError(f"{p.name}: id is {d['id']!r}")
-    cats = tuple(Category(**c) for c in d.pop("categories"))
-    if len({c.id for c in cats}) != len(cats):
-        raise ValueError(f"{p.name}: duplicate category id")
-    fields = {k: d.pop(k) for k in list(d) if k in Layer.__dataclass_fields__}
-    if d:
-        raise ValueError(f"{p.name}: unknown fields {sorted(d)}")
-    if fields["geography"] not in GEOGRAPHIES:
-        raise ValueError(f"{p.name}: geography {fields['geography']!r} is not one of {GEOGRAPHIES}")
-    fields["periods"] = tuple(fields["periods"])
-    fields["notes"] = tuple(fields.get("notes", ()))
-    return Layer(categories=cats, **fields)
+        raise bad(f"id is {d['id']!r}, but the file name says {layer!r}")
+    cats = tuple(Category(**c) for c in d["categories"])
+    if not cats or len({c.id for c in cats}) != len(cats):
+        raise bad("categories must be present and have distinct ids")
+    periods = tuple(d["periods"])
+    if not periods or len(set(periods)) != len(periods) or len(periods) > MAX_PERIODS:
+        raise bad(f"periods must be distinct, and between 1 and {MAX_PERIODS}")
+    if d["geography"] not in GEOGRAPHIES:
+        raise bad(f"geography {d['geography']!r} is not one of {GEOGRAPHIES}")
+    if importlib.util.find_spec(f"dotmap.adapters.{d['adapter']}") is None:
+        raise bad(f"no adapter module dotmap/adapters/{d['adapter']}.py")
+    return Layer(**{**d, "categories": cats, "periods": periods, "notes": tuple(d.get("notes", ()))})

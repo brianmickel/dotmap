@@ -30,7 +30,11 @@ for _row in _ROWS.replace("\n", "").split("|"):
     STATES[_fips] = State(_fips, _abbr, _name)
 
 
-def state(fips: str) -> State:
-    if fips not in STATES:
-        raise ValueError(f"unknown state FIPS code {fips!r}")
-    return STATES[fips]
+def state(code: str) -> State:
+    """A state by FIPS code ("44", "4") or postal abbreviation ("RI", "ri")."""
+    code = code.strip()
+    found = STATES.get(code.zfill(2)) if code.isdigit() else next(
+        (s for s in STATES.values() if s.abbr == code.upper()), None)
+    if found is None:
+        raise ValueError(f"unknown state {code!r}; give a FIPS code such as 44 or a postal code such as RI")
+    return found
