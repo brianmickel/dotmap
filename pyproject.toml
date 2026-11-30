@@ -28,3 +28,6 @@ dev = [
     "playwright>=1.65.2",
     "pytest>=9.2.0",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["dotmap"]  # the import package keeps its name; the distribution is census-dotmap
