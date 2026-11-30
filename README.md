@@ -34,14 +34,22 @@ make accept         # the acceptance gate (Rhode Island): totals, stability, til
 
 Open `http://127.0.0.1:8791/viewer/` after `make serve`; with no view in the address, the map fits the state. The address keeps the layer, the time position and the highlighted group, for example `?layer=jobs_by_sector&t=0.5&focus=health#13/41.82/-71.41`.
 
+## Publish it
+
+The site is a Cloudflare Worker on dotmap.org (`site/`): it serves the viewer and reads each state's build from a private R2 bucket at the same paths the local server uses.
+
+- `make publish STATE=44` uploads a state's tiles, manifests and layer index (after `cd site && npx wrangler login`).
+- Changes to `viewer/` or `site/` deploy when they reach `main`, through the Deploy workflow; `make deploy` does the same by hand.
+
 ## Repository layout
 
 | Path | Holds |
 |---|---|
-| `dotmap/` | the pipeline, in the order a build runs: `registry/` (layers), `adapters/` (one per source), `tiger` (census geometry), `counts`, `regions` (building footprints), `field` and `place` (the shared random field), `dots` (placing a layer, county by county), `tiles`, `stability`, `build`, `cli`; plus `data` (folders and downloads) and `mercator` |
+| `dotmap/` | the pipeline, in the order a build runs: `registry/` (layers), `adapters/` (one per source), `tiger` (census geometry), `counts`, `regions` (building footprints), `field` and `place` (the shared random field), `dots` (placing a layer, tract by tract), `tiles`, `stability`, `build`, `cli`; plus `data` (folders and downloads) and `mercator` |
 | `dotmap/registry/` | one JSON file per layer: unit, periods, adapter, categories, colours, notes |
 | `viewer/` | the static map viewer (MapLibre GL JS and PMTiles) |
-| `scripts/` | the acceptance gate, the local server, the frame-rate and merge checks |
+| `site/` | the Cloudflare Worker that serves the viewer and the published build |
+| `scripts/` | the acceptance gate, the local server, publishing, the frame-rate and merge checks |
 | `tests/` | unit tests; tests that need downloaded data skip without it |
 | `docs/` | design, decisions, cost model, data sources, performance, research |
 

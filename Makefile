@@ -3,7 +3,7 @@ WORKERS ?= 1
 # Every layer in the registry, unless LAYERS names some.
 LAYERS ?= $(basename $(notdir $(wildcard dotmap/registry/*.json)))
 
-.PHONY: fetch build test accept serve
+.PHONY: fetch build test accept serve publish deploy
 
 fetch:
 	uv run dotmap fetch --state $(STATE) $(LAYERS)
@@ -21,3 +21,12 @@ accept:
 
 serve:
 	uv run python scripts/serve.py
+
+# Upload a state's build to the site's bucket (needs `npx wrangler login` in site/).
+publish:
+	cd site && npm ci --ignore-scripts --no-audit --no-fund --silent
+	uv run python scripts/publish.py --state $(STATE)
+
+# Deploy the viewer and the Worker to dotmap.org by hand; pushes to main deploy through GitHub Actions.
+deploy:
+	cd site && npm ci --ignore-scripts --no-audit --no-fund --silent && npx wrangler deploy
