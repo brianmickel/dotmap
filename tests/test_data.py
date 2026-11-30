@@ -11,10 +11,16 @@ class _Server(http.server.BaseHTTPRequestHandler):
         if self.path == "/missing":
             self.send_error(404)
             return
+        if self.path.startswith("/page"):  # an error page answered with 200, as the Census server once did
+            body = b"<html><body>Service unavailable</body></html>"
+        elif self.path.startswith("/zip"):
+            body = b"PK\x03\x04" + b"x" * 100
+        else:
+            body = b"x" * (1000 if self.path == "/short" else 100000)
         self.send_response(200)
-        self.send_header("Content-Length", "100000")  # promises more than it sends
+        self.send_header("Content-Length", str(len(body) if self.path != "/short" else 100000))  # /short promises more
         self.end_headers()
-        self.wfile.write(b"x" * (1000 if self.path == "/short" else 100000))
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
@@ -41,3 +47,14 @@ def test_a_complete_download_is_kept(server, tmp_path):
 def test_a_missing_file_is_not_published(server, tmp_path):
     with pytest.raises(NotPublished):
         download(f"{server}/missing", tmp_path / "f")
+
+
+
+def test_an_error_page_is_not_kept_as_an_archive(server, tmp_path):
+    with pytest.raises(OSError, match="not a .zip file"):
+        download(f"{server}/page", tmp_path / "ne00001.upl.zip")
+    assert not (tmp_path / "ne00001.upl.zip").exists() and not (tmp_path / "ne00001.upl.zip.part").exists()
+
+
+def test_a_real_archive_is_kept(server, tmp_path):
+    assert download(f"{server}/zip", tmp_path / "a.zip").read_bytes().startswith(b"PK")
