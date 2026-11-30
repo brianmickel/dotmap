@@ -32,8 +32,8 @@ jobs:
       # Tests that need downloaded census data skip here; the acceptance gate (make accept) runs them.
       - name: Test
         run: uv run pytest -q -rs
-      - name: Check the viewer's JavaScript parses
-        run: node --check viewer/app.js
+      - name: Check the viewer's and the Worker's JavaScript parse
+        run: node --check viewer/app.js && node --check site/src/index.js
 
   commits:
     name: Conventional commit subjects

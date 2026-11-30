@@ -200,9 +200,9 @@ The viewer (`viewer/`) is plain MapLibre GL JS 6 with the PMTiles protocol. It r
 
 ### Hosting
 
-- One PMTiles file per layer in a Cloudflare R2 bucket, served through the Protomaps Worker on a custom domain, so tiles are cached at Cloudflare's edge.
-- R2 has no egress fees; reads are billed only on cache misses.
-- The viewer is a static page (Cloudflare Pages).
+- One PMTiles file per layer in a private Cloudflare R2 bucket. A Worker on dotmap.org (`site/`) serves the viewer as static assets and passes the viewer's byte-range reads to R2 at the same paths as the local build, so the viewer needs no configuration.
+- R2 has no egress fees. Static assets are free; each tile read is one Worker request and one R2 read. The Workers free plan allows 100,000 requests a day, roughly 1,000 to 2,000 map visits; past that, the $5 a month plan, or a public bucket on a tiles subdomain with edge caching (the viewer would then read tiles from that origin).
+- The viewer is a static page.
 - No Mapbox: it bills per map load.
 
 Costs are in the [cost model](cost-model.md).
