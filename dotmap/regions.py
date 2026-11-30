@@ -10,8 +10,10 @@ import gzip
 import hashlib
 
 import numpy as np
+import pyarrow as pa
 import shapely
 
+from . import tiger
 from .data import CACHE, RAW, download
 from .mercator import quadkeys_for_bounds
 from .states import State
@@ -26,28 +28,40 @@ def buildings_dir(st: State):
     return RAW / "buildings" / st.fips
 
 
-def fetch_buildings(st: State, bounds: tuple[float, float, float, float]) -> list:
+def _tiles(st: State, bounds: tuple[float, float, float, float]) -> list[dict]:
+    """The footprint index's rows for the zoom-9 tiles covering the state's extent."""
     index = download(INDEX_URL, RAW / "buildings" / "dataset-links.csv")
     keys = quadkeys_for_bounds(bounds, QUADKEY_ZOOM)
-    with open(index) as fh:
+    with open(index, newline="") as fh:
         rows = [r for r in csv.DictReader(fh) if r["Location"] == "UnitedStates" and r["QuadKey"] in keys]
-    return [download(r["Url"], buildings_dir(st) / f"{r['QuadKey']}.csv.gz")
-            for r in sorted(rows, key=lambda r: r["QuadKey"])]
+    return sorted(rows, key=lambda r: r["QuadKey"])
+
+
+def _tile_file(st: State, row: dict):
+    return buildings_dir(st) / f"{row['QuadKey']}.csv.gz"
+
+
+def fetch_buildings(st: State, bounds: tuple[float, float, float, float]) -> list:
+    return [download(r["Url"], _tile_file(st, r)) for r in _tiles(st, bounds)]
 
 
 def load_buildings(st: State) -> np.ndarray:
-    """Every footprint in the state's building tiles, as shapely polygons.
+    """Every footprint in the tiles covering the state, as shapely polygons.
 
-    Cached as WKB under a name that hashes the tile files' names and sizes, so a fetch that adds or
-    replaces a tile makes a new cache instead of reusing one built from fewer tiles.
+    Only the state's own tiles are read, so tiles left in the folder by other fetches are ignored.
+    Cached under a name that hashes the tiles' names and sizes, so a fetch that adds or replaces a
+    tile makes a new cache instead of reusing one built from fewer tiles. The cache is an Arrow file
+    of WKB, which loads without unpickling.
     """
-    files = sorted(buildings_dir(st).glob("*.csv.gz"))
-    if not files:
-        raise FileNotFoundError(f"no building tiles in {buildings_dir(st)}; run `dotmap fetch`")
+    files = [_tile_file(st, r) for r in _tiles(st, tiger.state_bounds(st))]
+    if missing := [p for p in files if not p.exists()]:
+        raise FileNotFoundError(f"{len(missing)} building tiles missing, such as {missing[0]}; "
+                                f"run `dotmap fetch --state {st.fips} <layer>`")
     tiles = hashlib.sha256("\n".join(f"{p.name} {p.stat().st_size}" for p in files).encode()).hexdigest()[:12]
-    cache = CACHE / "buildings" / f"{st.fips}-{tiles}.npy"
+    cache = CACHE / "buildings" / f"{st.fips}-{tiles}.arrow"
     if cache.exists():
-        return shapely.from_wkb(np.load(cache, allow_pickle=True))
+        with pa.memory_map(str(cache)) as source:
+            return shapely.from_wkb(pa.ipc.open_file(source).read_all().column("wkb").to_numpy(zero_copy_only=False))
     parts = []
     for p in files:
         with gzip.open(p, "rt") as fh:
@@ -55,8 +69,10 @@ def load_buildings(st: State) -> np.ndarray:
     geoms = np.concatenate(parts)
     geoms = geoms[~shapely.is_empty(geoms) & shapely.is_valid(geoms)]
     cache.parent.mkdir(parents=True, exist_ok=True)
-    part = cache.with_suffix(".part.npy")
-    np.save(part, shapely.to_wkb(geoms), allow_pickle=True)
+    part = cache.with_name(cache.name + ".part")
+    table = pa.table({"wkb": pa.array(shapely.to_wkb(geoms), pa.binary())})
+    with pa.OSFile(str(part), "wb") as sink, pa.ipc.new_file(sink, table.schema) as writer:
+        writer.write_table(table)
     part.replace(cache)  # atomic, so a concurrent reader never sees half a cache
     return geoms
 
@@ -71,15 +87,20 @@ class Buildings:
     def __init__(self, geoms: np.ndarray):
         self.geoms = geoms
         self.tree = shapely.STRtree(geoms)
+        self._inside = {}  # area -> (its part inside buildings, that part's m2); the same in every period
+
+    def _inside_of(self, area):
+        hit = self._inside.get(area)
+        if hit is None:
+            local = self.geoms[self.tree.query(area, predicate="intersects")]
+            inside = shapely.intersection(area, shapely.union_all(local)) if len(local) else shapely.Polygon()
+            hit = self._inside[area] = (inside, 0.0 if inside.is_empty else area_m2(inside))
+        return hit
 
     def region_for(self, area, units: int):
         """(region, in_buildings): the area's part inside buildings when it has room for `units` units, else the area."""
-        local = self.geoms[self.tree.query(area, predicate="intersects")]
-        if len(local):
-            inside = shapely.intersection(area, shapely.union_all(local))
-            if not inside.is_empty and area_m2(inside) >= MIN_BUILDING_M2_PER_UNIT * units:
-                return inside, True
-        return area, False
+        inside, m2 = self._inside_of(area)
+        return (inside, True) if m2 >= MIN_BUILDING_M2_PER_UNIT * units else (area, False)
 
 
 class NoBuildings:

@@ -54,24 +54,30 @@ def _area_cat_counts(d) -> dict:
     return {(d.geo_ids[g], c): int(k) for (g, c), k in zip(u.T.tolist(), n.tolist())}
 
 
+def _share(part: float, whole: float) -> float | None:
+    """part / whole to 4 places; None when whole is zero, since 0.0 would read as "nothing kept"."""
+    return round(float(part) / whole, 4) if whole else None
+
+
 def pair(a, b, unchanged: dict[str, str] | None = None) -> dict:
+    """How many of the later period's dots (b) sit where an earlier dot (a) of the same group sat."""
     earlier = np.isin(b.key, a.key)
     ga, gb = _grid_counts(a.x, a.y, a.cat), _grid_counts(b.x, b.y, b.cat)
     ceiling = sum(min(n, ga.get(k, 0)) for k, n in gb.items())
     out = {"dots_later": int(b.key.size), "same_position": int(earlier.sum()),
-           "share_same": round(float(earlier.mean()), 4) if b.key.size else 0.0,
-           "ceiling": int(ceiling), "share_of_ceiling": round(float(earlier.sum()) / ceiling, 4) if ceiling else 0.0}
+           "share_same": _share(earlier.sum(), b.key.size),
+           "ceiling": int(ceiling), "share_of_ceiling": _share(earlier.sum(), ceiling)}
     if unchanged is not None:
-        in_unchanged = np.isin(np.array(b.geo_ids, dtype=object)[b.geo], list(unchanged))
+        area_unchanged = np.array([g in unchanged for g in b.geo_ids], bool)  # per area, then per dot
+        in_unchanged = area_unchanged[b.geo]
         for name, sel in (("unchanged_blocks", in_unchanged), ("changed_blocks", ~in_unchanged)):
-            out[name] = {"dots": int(sel.sum()),
-                         "share_same": round(float(earlier[sel].mean()), 4) if sel.any() else 0.0}
+            out[name] = {"dots": int(sel.sum()), "share_same": _share(earlier[sel].sum(), sel.sum())}
         # In an unchanged block, at most min(earlier, later) dots per category can stay put.
         ca, cb = _area_cat_counts(a), _area_cat_counts(b)
         cap = sum(min(n, ca.get((unchanged[g20], c), 0)) for (g20, c), n in cb.items() if g20 in unchanged)
         u = out["unchanged_blocks"]
-        u["exact_ceiling"] = round(cap / u["dots"], 4) if u["dots"] else 0.0
-        u["share_of_exact_ceiling"] = round(int(earlier[in_unchanged].sum()) / cap, 4) if cap else 0.0
+        u["exact_ceiling"] = _share(cap, u["dots"])
+        u["share_of_exact_ceiling"] = _share(earlier[in_unchanged].sum(), cap)
     return out
 
 

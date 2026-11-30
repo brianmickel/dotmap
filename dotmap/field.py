@@ -23,6 +23,10 @@ _M2 = np.uint64(0xBF58476D1CE4E5B9)
 _M3 = np.uint64(0x94D049BB133111EB)
 _TOP53 = float(1 << 53)
 
+# Salts that derive independent values from one candidate's hash. Each derived value needs its own,
+# or it would be correlated with position or rank.
+SALT_X, SALT_Y, SALT_RANK, SALT_THIN = (np.uint64(v) for v in (1, 2, 3, 0x7417))
+
 
 def mix(x: np.ndarray) -> np.ndarray:
     """splitmix64's finaliser: a bijection on uint64 with good avalanche."""
@@ -34,6 +38,7 @@ def mix(x: np.ndarray) -> np.ndarray:
 
 
 def unit_interval(h: np.ndarray) -> np.ndarray:
+    """The top 53 bits of each hash as a float in [0, 1)."""
     return (h >> np.uint64(11)).astype(np.float64) / _TOP53
 
 
@@ -57,7 +62,9 @@ def candidates(ci: np.ndarray, cj: np.ndarray, stream: np.uint64, chunk0: int, c
                seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Candidates of one stream for cells (ci, cj) and chunks chunk0 .. chunk0 + chunks - 1.
 
-    Returns x, y (degrees), rank (float, chunk + uniform) and key (uint64, unique per candidate).
+    Returns x, y (degrees), rank (float, chunk + uniform) and key: a 64-bit hash of the candidate's
+    coordinates, distinct between candidates with overwhelming probability. merge treats equal keys as
+    one dot and checks that no period holds two.
     """
     n_cell = ci.size
     k = np.arange(chunk0, chunk0 + chunks, dtype=np.int64)
@@ -72,7 +79,7 @@ def candidates(ci: np.ndarray, cj: np.ndarray, stream: np.uint64, chunk0: int, c
         h = mix(h ^ CI.astype(np.uint64))
         h = mix(h ^ CJ.astype(np.uint64))
         h = mix(h ^ (K.astype(np.uint64) * np.uint64(PER_CHUNK) + IDX.astype(np.uint64)))
-    x = (CI + unit_interval(mix(h ^ np.uint64(1)))) * CELL
-    y = (CJ + unit_interval(mix(h ^ np.uint64(2)))) * CELL
-    rank = K + unit_interval(mix(h ^ np.uint64(3)))
+    x = (CI + unit_interval(mix(h ^ SALT_X))) * CELL
+    y = (CJ + unit_interval(mix(h ^ SALT_Y))) * CELL
+    rank = K + unit_interval(mix(h ^ SALT_RANK))
     return x, y, rank, h

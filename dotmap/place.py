@@ -8,6 +8,8 @@ import shapely
 from .field import CELL, PER_CHUNK, candidates, cell_range
 
 MAX_BATCH = 4_000_000  # candidates generated per call, to bound memory
+OVERSHOOT = 1.25  # generate 25% more chunks than the expected need, so one pass usually suffices
+MAX_CHUNKS = 1_000_000  # past this, the region is far too small for its count (a degenerate area)
 CELL_TEST_BLOCK = 500_000  # cell boxes tested against the region at a time
 
 
@@ -42,7 +44,7 @@ def place(region, need: int, stream: np.uint64, seed: int = 0) -> tuple[np.ndarr
     if ci.size * PER_CHUNK > MAX_BATCH:
         ci, cj = touching_cells(region)
     hits_per_chunk = PER_CHUNK * region.area / (CELL * CELL)
-    chunks = max(1, math.ceil(1.25 * need / hits_per_chunk) + 1)
+    chunks = max(1, math.ceil(OVERSHOOT * need / hits_per_chunk) + 1)
     cells_per_call = max(1, MAX_BATCH // PER_CHUNK)
     xs, ys, rs, ks = [], [], [], []
     have, chunk0 = 0, 0
@@ -54,8 +56,8 @@ def place(region, need: int, stream: np.uint64, seed: int = 0) -> tuple[np.ndarr
             xs.append(x[inside]); ys.append(y[inside]); rs.append(r[inside]); ks.append(k[inside])
             have += int(inside.sum())
         chunk0 += batch
-        chunks = max(1, math.ceil(1.25 * (need - have) / hits_per_chunk) + 1)
-        if chunk0 > 1_000_000:
+        chunks = max(1, math.ceil(OVERSHOOT * (need - have) / hits_per_chunk) + 1)
+        if chunk0 > MAX_CHUNKS:
             raise RuntimeError(f"region never filled: {have} of {need} after {chunk0} chunks")
     x, y, r, k = map(np.concatenate, (xs, ys, rs, ks))
     order = np.argsort(r, kind="stable")[:need]

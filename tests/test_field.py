@@ -26,7 +26,16 @@ def test_candidates_stay_in_their_cell_and_rank_band():
     assert len(set(k.tolist())) == k.size
 
 
-def test_streams_are_independent_of_registry_order():
-    assert stream_id("race_ethnicity", "white") == stream_id("race_ethnicity", "white")
+def test_streams_differ_by_layer_and_category():
     assert stream_id("race_ethnicity", "white") != stream_id("race_ethnicity", "black")
     assert stream_id("race_ethnicity", "white") != stream_id("jobs_by_sector", "white")
+
+
+def test_the_field_is_pinned():
+    # Golden values: any change to the hash moves every dot, so tiles already published for earlier
+    # periods would no longer line up with a new period's. Change these only on purpose, with a decision.
+    s = stream_id("race_ethnicity", "white")
+    assert int(s) == 6441779944653740614
+    x, y, r, k = candidates(np.array([-71410]), np.array([41820]), s, 0, 1)
+    assert (float(x[0]), float(y[0]), float(r[0]), int(k[0])) == (
+        -71.40985746402707, 41.8206945788907, 0.36252192932246463, 12446945322301512216)
