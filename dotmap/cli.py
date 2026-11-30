@@ -37,7 +37,7 @@ def fetch(st, layer_ids):
             layer.source.fetch(st, period)
     tiger.fetch_relationship(st)
     print("fetch building footprints", flush=True)
-    fetch_buildings(st, tiger.state_bounds(st))
+    fetch_buildings(st)
 
 
 def main(argv=None):

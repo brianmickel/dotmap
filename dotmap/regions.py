@@ -15,7 +15,6 @@ import shapely
 
 from . import tiger
 from .data import CACHE, RAW, download
-from .mercator import quadkeys_for_bounds
 from .states import State
 
 INDEX_URL = "https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv"
@@ -28,10 +27,10 @@ def buildings_dir(st: State):
     return RAW / "buildings" / st.fips
 
 
-def _tiles(st: State, bounds: tuple[float, float, float, float]) -> list[dict]:
-    """The footprint index's rows for the zoom-9 tiles covering the state's extent."""
+def _tiles(st: State) -> list[dict]:
+    """The footprint index's rows for the zoom-9 tiles the state's blocks touch."""
     index = download(INDEX_URL, RAW / "buildings" / "dataset-links.csv")
-    keys = quadkeys_for_bounds(bounds, QUADKEY_ZOOM)
+    keys = tiger.state_quadkeys(st, QUADKEY_ZOOM)
     with open(index, newline="") as fh:
         rows = [r for r in csv.DictReader(fh) if r["Location"] == "UnitedStates" and r["QuadKey"] in keys]
     return sorted(rows, key=lambda r: r["QuadKey"])
@@ -41,8 +40,8 @@ def _tile_file(st: State, row: dict):
     return buildings_dir(st) / f"{row['QuadKey']}.csv.gz"
 
 
-def fetch_buildings(st: State, bounds: tuple[float, float, float, float]) -> list:
-    return [download(r["Url"], _tile_file(st, r)) for r in _tiles(st, bounds)]
+def fetch_buildings(st: State) -> list:
+    return [download(r["Url"], _tile_file(st, r)) for r in _tiles(st)]
 
 
 def load_buildings(st: State) -> np.ndarray:
@@ -53,7 +52,7 @@ def load_buildings(st: State) -> np.ndarray:
     tile makes a new cache instead of reusing one built from fewer tiles. The cache is an Arrow file
     of WKB, which loads without unpickling.
     """
-    files = [_tile_file(st, r) for r in _tiles(st, tiger.state_bounds(st))]
+    files = [_tile_file(st, r) for r in _tiles(st)]
     if missing := [p for p in files if not p.exists()]:
         raise FileNotFoundError(f"{len(missing)} building tiles missing, such as {missing[0]}; "
                                 f"run `dotmap fetch --state {st.fips} <layer>`")

@@ -3,6 +3,8 @@
 import pyogrio
 import shapely
 
+from .mercator import quadkeys_for_boxes
+
 from .data import CENSUS, RAW, download
 from .states import State
 
@@ -52,10 +54,14 @@ def fetch_relationship(st: State):
     return download(f"{CENSUS}/geo/docs/maps-data/data/rel2020/t10t20/{p.name}", p)
 
 
-def state_bounds(st: State) -> tuple[float, float, float, float]:
-    """The state's extent, from its 2020 block file."""
-    info = pyogrio.read_info(f"/vsizip/{fetch_blocks(st, '2020')}")
-    return tuple(float(v) for v in info["total_bounds"])
+def state_quadkeys(st: State, z: int) -> set[str]:
+    """The zoom-z tiles that the state's 2020 blocks touch.
+
+    Taken block by block rather than from the state's extent: Alaska's extent crosses the 180th
+    meridian and so spans the whole globe, and most states' extents take in their neighbours.
+    """
+    _, _, wkb, _ = pyogrio.raw.read(f"/vsizip/{fetch_blocks(st, '2020')}", columns=[])
+    return quadkeys_for_boxes(shapely.bounds(shapely.from_wkb(wkb)), z)
 
 
 def _read(path, id_column: str) -> dict:
