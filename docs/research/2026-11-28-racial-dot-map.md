@@ -42,7 +42,7 @@ The map is almost certainly the **Racial Dot Map** by Dustin Cable at the Univer
 
 ### Here
 
-Negative inventory: `/Users/brianmickel/Development/dotmap` was empty apart from this report; there is no project memory for it; `find-reports.ts dot map census` matched only unrelated reports in `~/.agents/.agent-outputs/`.
+Negative inventory: the project folder was empty apart from this report; no earlier research on this topic existed.
 
 ### The original map and its method
 

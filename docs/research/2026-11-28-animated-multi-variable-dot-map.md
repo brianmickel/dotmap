@@ -73,7 +73,7 @@ Build it as a pipeline that turns any count table into dots, not as a race map w
 
 ### Here
 
-Negative inventory: `/Users/brianmickel/Development/dotmap` holds only `.agent-outputs/`, created by this run; there is no project memory; the companion report `2026-11-28-racial-dot-map.md` is the only prior report on this topic (`find-reports.ts dot map census` matched only unrelated reports).
+Negative inventory: the project folder held only `.agent-outputs/`, created by this run; there is no project memory; the companion report `2026-11-28-racial-dot-map.md` is the only prior report on this topic (`find-reports.ts dot map census` matched only unrelated reports).
 
 ### Data sources and time depth
 

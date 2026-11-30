@@ -48,3 +48,7 @@ Open `http://127.0.0.1:8791/viewer/` after `make serve`; with no view in the add
 ## Documents
 
 Start with the [design](docs/design.md). The [decisions](docs/decisions.md) log says why each choice was made, and [data sources](docs/data-sources.md) lists every source checked.
+
+## Licence
+
+The code is MIT-licensed ([LICENSE](LICENSE)). The data it downloads keeps its own terms: Census Bureau files are public domain, and Microsoft's building footprints are under the Community Data License Agreement Permissive 2.0 ([data sources](docs/data-sources.md)).

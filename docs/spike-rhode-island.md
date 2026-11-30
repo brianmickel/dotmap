@@ -39,7 +39,7 @@ The first footprint host (`usbuildingdataset.blob.core.windows.net`) did not res
 ## Run it
 
 ```bash
-cd /Users/brianmickel/Development/dotmap/spike
+git worktree add ../dotmap-spike be1f087 && cd ../dotmap-spike/spike   # the prototype's commit
 uv run python dots.py                   # stable placement; writes data/out/ and the stats
 uv run python dots.py --naive           # reseed per year, for comparison
 uv run python dots.py --no-buildings    # stable placement without building masks
