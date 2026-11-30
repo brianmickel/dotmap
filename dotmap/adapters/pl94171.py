@@ -3,16 +3,23 @@
 Table P2 splits the population into Hispanic or Latino, and not Hispanic by single race or
 two or more races. These eight groups are mutually exclusive and sum to the total, so each
 person becomes one dot. Block records are summary level 750 in all three years.
+
+When the Census site refuses a 2000 counts file (its filter has rejected Nebraska's with an
+error page), the same table P2 is read from the Census Data API instead, county by county, into
+a CSV beside it. It needs a free API key in data/census-api-key.
 """
 
+import csv
 import io
+import json
+import urllib.request
 import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .. import tiger
 from ..counts import Counts
-from ..data import CENSUS, RAW, download
+from ..data import CENSUS, RAW, ROOT, NotAnArchive, download
 from ..states import State
 
 # Segment 1 holds five header fields, then P1 (71 cells), then P2 (73 cells), in every year.
@@ -58,8 +65,64 @@ def source_files(st: State, year: str) -> list:
 
 def fetch(st: State, year: str) -> None:
     for p in source_files(st, year):
-        download(f"{CENSUS}/{YEARS[year].folder}/{st.path_name}/{p.name}", p)
+        try:
+            download(f"{CENSUS}/{YEARS[year].folder}/{st.path_name}/{p.name}", p)
+        except NotAnArchive:
+            if year not in API or p != _file(st, year, YEARS[year].seg1_file):
+                raise
+            print(f"{p.name} was refused; reading table P2 from the Census Data API instead", flush=True)
+            _fetch_from_api(st, year)
     tiger.fetch_blocks(st, year)
+
+
+# The Census Data API's dataset for each year that has a fallback, and P2's cells by segment column.
+API = {"2000": "https://api.census.gov/data/2000/dec/pl"}
+API_KEY = ROOT / "data" / "census-api-key"
+
+
+def _api_var(column: int) -> str:
+    return f"PL002{column - P2_TOTAL + 1:03d}"  # segment column 76 is P2's first cell, PL002001
+
+
+def _api_file(st: State, year: str):
+    return RAW / "pl94171" / year / f"{st.abbr.lower()}-p2-api.csv"
+
+
+def _geoid(state: str, county: str, tract: str, block: str) -> str:
+    """The 15-digit block GEOID. The API drops a tract's suffix when it is 00 (0301 for 030100)."""
+    if len(tract) == 4:
+        tract += "00"
+    if (len(state), len(county), len(tract), len(block)) != (2, 3, 6, 4):
+        raise ValueError(f"unexpected block code from the API: {state} {county} {tract} {block}")
+    return state + county + tract + block
+
+
+def _fetch_from_api(st: State, year: str) -> None:
+    """Table P2 for every block, county by county, into a CSV of GEOID and P2 cells."""
+    if not API_KEY.exists():
+        raise FileNotFoundError(f"the Census Data API needs a key in {API_KEY} (free: https://api.census.gov/data/key_signup.html)")
+    key = API_KEY.read_text().strip()
+    names = [_api_var(c) for c in [P2_TOTAL, *FIELDS.values()]]
+    counties = sorted({gid[2:5] for gid in _block_logrecs(st, year).values()})
+    out = _api_file(st, year)
+    part = out.with_name(out.name + ".part")
+    with open(part, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["GEOID", *names])
+        for county in counties:
+            url = (f"{API[year]}?get={','.join(names)}&for=block:*&in=state:{st.fips}"
+                   f"&in=county:{county}&in=tract:*&key={key}")
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "dotmap-fetch"}), timeout=300) as r:
+                body = r.read()
+            try:
+                header, *rows = json.loads(body)
+            except ValueError:
+                raise OSError(f"the Census Data API refused county {county}: {body[:120]!r}; check the key") from None
+            at = {n: header.index(n) for n in [*names, "state", "county", "tract", "block"]}
+            for row in rows:
+                w.writerow([_geoid(row[at["state"]], row[at["county"]], row[at["tract"]], row[at["block"]]),
+                            *(row[at[n]] for n in names)])
+    part.replace(out)
 
 
 def available(st: State, year: str) -> bool:
@@ -98,6 +161,8 @@ def _block_logrecs(st: State, year: str) -> dict[str, str]:
 
 def read(layer, st: State, year: str) -> Counts:
     y = YEARS[year]
+    if not _file(st, year, y.seg1_file).exists() and _api_file(st, year).exists():
+        return _read_api(layer, st, year)
     blocks = _block_logrecs(st, year)
     cols = [FIELDS[c] for c in layer.category_ids]
     geo_ids, rows = [], []
@@ -115,6 +180,23 @@ def read(layer, st: State, year: str) -> Counts:
     if len(geo_ids) != len(blocks):
         raise ValueError(f"{year}: {len(blocks)} block records in the geo file, {len(geo_ids)} matched in segment 1")
     return Counts.from_rows(layer, year, f"tabblock{year}", "PL94-171:P2", geo_ids, rows)
+
+
+def _read_api(layer, st: State, year: str) -> Counts:
+    """The same counts as read(), from the API's CSV; the blocks must match the geo file's."""
+    want = set(_block_logrecs(st, year).values())
+    total, cols = _api_var(P2_TOTAL), [_api_var(FIELDS[c]) for c in layer.category_ids]
+    geo_ids, rows = [], []
+    with open(_api_file(st, year), newline="") as f:
+        for r in csv.DictReader(f):
+            cells = [int(r[c]) for c in cols]
+            if sum(cells) != int(r[total]):
+                raise ValueError(f"{year} block {r['GEOID']}: P2 categories sum to {sum(cells)}, total is {r[total]}")
+            geo_ids.append(r["GEOID"])
+            rows.append(cells)
+    if set(geo_ids) != want or len(geo_ids) != len(want):
+        raise ValueError(f"{year}: the API gave {len(geo_ids)} blocks, the geo file has {len(want)}; they must match")
+    return Counts.from_rows(layer, year, f"tabblock{year}", "PL94-171:P2 (Census Data API)", geo_ids, rows)
 
 
 def geometry(st: State, year: str) -> dict:

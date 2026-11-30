@@ -46,3 +46,18 @@ def test_count_table_round_trips(needs, tmp_path):
     back = Counts.read(tmp_path / "c.parquet")
     assert back.geo_ids == c.geo_ids and back.categories == c.categories
     assert np.array_equal(back.matrix, c.matrix)
+
+
+def test_api_variables_are_table_p2s_cells():
+    from dotmap.adapters.pl94171 import FIELDS, P2_TOTAL, _api_var
+    assert _api_var(P2_TOTAL) == "PL002001"
+    assert _api_var(FIELDS["hispanic"]) == "PL002002" and _api_var(FIELDS["white"]) == "PL002005"
+    assert _api_var(FIELDS["two_plus"]) == "PL002011"
+
+
+def test_api_block_codes_become_15_digit_geoids():
+    from dotmap.adapters.pl94171 import _geoid
+    assert _geoid("44", "001", "0301", "1000") == "440010301001000"
+    assert _geoid("44", "007", "012101", "2003") == "440070121012003"
+    with pytest.raises(ValueError):
+        _geoid("44", "001", "301", "1000")
