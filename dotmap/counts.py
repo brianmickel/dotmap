@@ -1,8 +1,8 @@
 """The count table: the one shape every source is converted to.
 
-Each row says how many units of one category live in one area in one period.
-Categories within a layer, period and area are mutually exclusive and exhaustive,
-so each unit becomes exactly one dot. A suppressed count is null, never zero.
+Each row says how many units of one category live in one area in one period. Categories within a
+layer, period and area are mutually exclusive and exhaustive, so each unit becomes exactly one
+dot. A suppressed count or margin is null in the file, never zero.
 """
 
 from dataclasses import dataclass
@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 SCHEMA = pa.schema([
@@ -23,11 +24,12 @@ SCHEMA = pa.schema([
     ("moe", pa.int64()),
     ("source", pa.string()),
 ])
+SUPPRESSED = -1  # in memory, the marker for a suppressed count or margin
 
 
 @dataclass
 class Counts:
-    """Counts for one layer and period, held as a dense block-by-category matrix."""
+    """Counts for one layer and period, held as a dense area-by-category matrix."""
 
     layer: str
     unit: str
@@ -36,17 +38,30 @@ class Counts:
     source: str
     categories: list[str]
     geo_ids: list[str]
-    matrix: np.ndarray  # shape (len(geo_ids), len(categories)), int64, -1 marks a suppressed cell
-    moe: np.ndarray | None = None  # same shape, or None when the source publishes exact counts
+    matrix: np.ndarray  # shape (len(geo_ids), len(categories)), int64; SUPPRESSED marks a suppressed cell
+    moe: np.ndarray | None = None  # 90% margins, same shape; None when the source publishes exact counts
 
     def __post_init__(self):
-        if self.matrix.shape != (len(self.geo_ids), len(self.categories)):
+        shape = (len(self.geo_ids), len(self.categories))
+        if self.matrix.shape != shape:
             raise ValueError(f"matrix shape {self.matrix.shape} does not match "
-                             f"{len(self.geo_ids)} areas x {len(self.categories)} categories")
+                             f"{shape[0]} areas x {shape[1]} categories")
+        if self.moe is not None and self.moe.shape != shape:
+            raise ValueError(f"moe shape {self.moe.shape} does not match the matrix {shape}")
         if len(set(self.geo_ids)) != len(self.geo_ids):
             raise ValueError("duplicate geo_id in counts")
-        if (self.matrix < -1).any():
-            raise ValueError("negative count other than the -1 suppression marker")
+        for name, m in (("count", self.matrix), ("moe", self.moe)):
+            if m is not None and (m < SUPPRESSED).any():
+                raise ValueError(f"negative {name} other than the {SUPPRESSED} suppression marker")
+
+    @classmethod
+    def from_rows(cls, layer, period: str, geo_vintage: str, source: str, geo_ids: list[str],
+                  rows: list[list[int]], moe: list[list[int]] | None = None) -> "Counts":
+        """A count table for a registry layer, its columns in the layer's category order."""
+        n = len(layer.category_ids)
+        grid = lambda r: np.array(r, dtype=np.int64).reshape(len(r), n)
+        return cls(layer.id, layer.unit, period, geo_vintage, source, layer.category_ids, geo_ids,
+                   grid(rows), None if moe is None else grid(moe))
 
     @property
     def total(self) -> int:
@@ -54,35 +69,44 @@ class Counts:
 
     def to_table(self) -> pa.Table:
         n_geo, n_cat = self.matrix.shape
+        n = n_geo * n_cat
+        const = lambda v: pa.DictionaryArray.from_arrays(np.zeros(n, np.int32), pa.array([v])).cast(pa.string())
         counts = self.matrix.ravel()
         moe = self.moe.ravel() if self.moe is not None else None
         return pa.table({
-            "layer": [self.layer] * counts.size,
-            "unit": [self.unit] * counts.size,
-            "period": [self.period] * counts.size,
-            "geo_vintage": [self.geo_vintage] * counts.size,
-            "geo_id": np.repeat(np.array(self.geo_ids, dtype=object), n_cat),
-            "category": np.tile(np.array(self.categories, dtype=object), n_geo),
+            "layer": const(self.layer), "unit": const(self.unit), "period": const(self.period),
+            "geo_vintage": const(self.geo_vintage),
+            "geo_id": pa.DictionaryArray.from_arrays(np.repeat(np.arange(n_geo, dtype=np.int32), n_cat),
+                                                     pa.array(self.geo_ids, pa.string())).cast(pa.string()),
+            "category": pa.DictionaryArray.from_arrays(np.tile(np.arange(n_cat, dtype=np.int32), n_geo),
+                                                       pa.array(self.categories, pa.string())).cast(pa.string()),
             "count": pa.array(counts, mask=counts < 0, type=pa.int64()),
-            "moe": pa.array(moe, type=pa.int64()) if moe is not None else pa.nulls(counts.size, pa.int64()),
-            "source": [self.source] * counts.size,
+            "moe": pa.array(moe, mask=moe < 0, type=pa.int64()) if moe is not None else pa.nulls(n, pa.int64()),
+            "source": const(self.source),
         }, schema=SCHEMA)
 
     def write(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(self.to_table(), path)
+        part = path.with_name(path.name + ".part")
+        pq.write_table(self.to_table(), part)
+        part.replace(path)
 
     @classmethod
     def read(cls, path: Path) -> "Counts":
-        t = pq.read_table(path).to_pydict()
-        cats = list(dict.fromkeys(t["category"]))
-        geos = list(dict.fromkeys(t["geo_id"]))
-        n_geo, n_cat = len(geos), len(cats)
-        if len(t["count"]) != n_geo * n_cat:
+        """Read a count table; rows may be in any order, but every (area, category) pair must appear once."""
+        t = pq.read_table(path, schema=SCHEMA)
+        geo = pc.dictionary_encode(t["geo_id"]).combine_chunks()
+        cat = pc.dictionary_encode(t["category"]).combine_chunks()
+        geo_ids, cats = geo.dictionary.to_pylist(), cat.dictionary.to_pylist()
+        cell = geo.indices.to_numpy().astype(np.int64) * len(cats) + cat.indices.to_numpy()
+        if t.num_rows != len(geo_ids) * len(cats) or np.bincount(cell, minlength=t.num_rows).max(initial=0) > 1:
             raise ValueError(f"{path}: not a full area x category grid")
-        counts = np.array([-1 if c is None else c for c in t["count"]], dtype=np.int64).reshape(n_geo, n_cat)
-        moe = None
-        if any(m is not None for m in t["moe"]):
-            moe = np.array([-1 if m is None else m for m in t["moe"]], dtype=np.int64).reshape(n_geo, n_cat)
-        return cls(t["layer"][0], t["unit"][0], t["period"][0], t["geo_vintage"][0], t["source"][0],
-                   cats, geos, counts, moe)
+
+        def grid(column: str) -> np.ndarray:
+            out = np.empty(t.num_rows, np.int64)
+            out[cell] = t[column].fill_null(SUPPRESSED).to_numpy()
+            return out.reshape(len(geo_ids), len(cats))
+
+        meta = {k: t[k][0].as_py() for k in ("layer", "unit", "period", "geo_vintage", "source")}
+        return cls(categories=cats, geo_ids=geo_ids, matrix=grid("count"),
+                   moe=grid("moe") if t["moe"].null_count < t.num_rows else None, **meta)
