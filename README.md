@@ -18,17 +18,21 @@ Rhode Island is built end to end from public data:
 
 ## Build it
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), [Tippecanoe](https://github.com/felt/tippecanoe) (`brew install tippecanoe`), and Google Chrome (installed normally; Playwright finds it) for the browser checks.
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), [Tippecanoe](https://github.com/felt/tippecanoe) (`brew install tippecanoe`), Node 24 for the site, and Google Chrome (installed normally; Playwright finds it) for the browser checks.
 
 ```bash
 make fetch          # download census, LODES, ACS and building-footprint files into data/raw (about 500 MB; a build adds about 200 MB of cache)
-make build          # place dots and build data/build/<state>/<layer>/{dots.pmtiles,manifest.json}
+make build          # place dots and build data/build/<state>/<layer>/{dots-<hash>.pmtiles,manifest.json}
 make serve          # run the site locally (viewer and Worker) on the build, at http://127.0.0.1:8787/
 make test           # unit tests
 make accept         # the acceptance gate (Rhode Island): totals, stability, tile sizes, palette, browser render
 ```
 
 `make build LAYERS=race_ethnicity` builds one layer, and `make build STATE=RI WORKERS=6` places and tiles in six processes; the dots and tiles are the same for any number of workers ([national build](docs/design.md#national-build)). `--state` takes a FIPS or postal code. Years a source does not publish for a state (LODES skips some) are left out of that state's layer.
+
+### The whole country
+
+Fetch every state (`dotmap fetch --state <fips> race_ethnicity` for the 50 states and DC: about 45 GB, mostly building footprints), then run `uv run python scripts/national.py race_ethnicity`. It places each state, largest first, with as many workers as fit a memory budget (`--memory-gb`, default 60), resumes where a stopped run left off, and tiles every state's dots together into `data/build/us/race_ethnicity/`. `uv run python scripts/acceptance.py --only national` checks the country's totals against the published populations. Publish with `make publish STATE=us`.
 
 ## View it
 
