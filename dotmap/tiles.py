@@ -30,7 +30,7 @@ from pmtiles.reader import MmapSource, Reader, all_tiles
 from .field import SALT_THIN, mix, unit_interval
 from .mercator import tile_index
 
-MINZOOM = 4
+MINZOOM = 2  # the whole country fits a laptop screen at about zoom 3.5
 BASE_FULL_ZOOM = 14  # the lowest full-detail zoom; dense areas raise it (see full_zoom)
 HIGHEST_FULL_ZOOM = 17
 SPLIT_ZOOM = 8

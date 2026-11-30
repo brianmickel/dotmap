@@ -79,6 +79,13 @@ export interface Manifest {
   distinct_dots: number;
   tiles: Tiles;
   /**
+   * West, south, east, north in degrees: the view the map opens on when the address has none. The tiles' own bounds, except where they cross the 180th meridian (the country, Alaska).
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  home: [number, number, number, number];
+  /**
    * Diagnostics for each pair of consecutive periods; not read by the viewer.
    */
   stability: {};

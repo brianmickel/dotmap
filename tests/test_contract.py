@@ -14,6 +14,7 @@ def manifest(**over):
         "categories": [{"id": "a", "label": "A", "color": "#112233"}],
         "tiles": {"archive": "dots-0123456789ab.pmtiles", "bounds": [-72, 41, -71, 42], "minzoom": 4,
                   "maxzoom": 14, "bytes": 10},
+        "home": [-72, 41, -71, 42],
         "stability": {}, "moe_recorded": False, "build": {},
     }
     return {**m, **over}

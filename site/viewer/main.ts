@@ -12,7 +12,7 @@ import type { Manifest, Period } from "../src/contract";
 import { parseIndex, parseManifest } from "../src/parse";
 
 const params = new URLSearchParams(location.search);
-const DEFAULT_AREA = "44";  // the area built by `make build` with no STATE
+const DEFAULT_AREA = "44";  // the area the map shows when the address names none
 const AREA = params.get("area") ?? DEFAULT_AREA;
 const BASE_OPACITY = 0.85;
 const DIMMED = "#bdbdbd";
@@ -236,7 +236,8 @@ async function loadLayer(id: string): Promise<void> {
   });
   if (!fitted) {
     fitted = true;
-    map.fitBounds([[west, south], [east, north]], { animate: false, padding: 40 });
+    const [hw, hs, he, hn] = m.home;
+    map.fitBounds([[hw, hs], [he, hn]], { animate: false, padding: 40 });
   }
   map.addLayer({
     id: "dots", type: "circle", source: "dots", "source-layer": "dots",
