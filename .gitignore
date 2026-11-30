@@ -9,8 +9,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Node
+# Node and Wrangler
 node_modules/
+.wrangler/
 
 # OS
 .DS_Store
