@@ -35,11 +35,14 @@ MEASURE = """async () => {
   while (window.dotmap.t < 1 && performance.now() - start < 60000) await new Promise(r => setTimeout(r, 100));
   done = true;
   const rendered = window.map.queryRenderedFeatures({layers: ['dots']}).length;
-  return {renderer, frames: frames.slice(2), seconds: (performance.now() - start) / 1000, rendered};
+  return {renderer, frames: frames.slice(2), seconds: (performance.now() - start) / 1000, rendered,
+          finished: window.dotmap.t >= 1};
 }"""
 
 
 def summarise(frames):
+    if not frames:
+        raise RuntimeError("no animation frames were recorded")
     f = sorted(frames)
     pct = lambda q: f[min(len(f) - 1, int(q * len(f)))]
     return {"frames": len(f), "median_fps": round(1000 / pct(0.5), 1), "p95_frame_ms": round(pct(0.95), 1),
@@ -56,6 +59,8 @@ def main():
             if loaded != layer:
                 raise RuntimeError(f"asked for {layer}, viewer loaded {loaded}; rebuild the layer index")
             r = page.evaluate(MEASURE)
+            if not r["finished"]:
+                raise RuntimeError(f"{layer} playback did not reach the end within 60 s")
             row = {"layer": layer, "zoom": zoom, "renderer": r["renderer"], "rendered_dots": r["rendered"],
                    "playback_seconds": round(r["seconds"], 1), **summarise(r["frames"])}
             results.append(row)

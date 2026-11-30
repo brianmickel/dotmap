@@ -6,8 +6,11 @@ published totals, raw source files, tile limits, and a real browser render.
 Usage: uv run python scripts/acceptance.py [--only NAME]...
   NAME is one of: tests, race_ethnicity, jobs_by_sector, household_income, viewer
 Exit 0 when every selected check passes; 1 otherwise. Prints PASS or FAIL per check.
+
+It imports nothing from the pipeline: the facts it checks against are read here, independently.
 """
 
+import argparse
 import csv
 import gzip
 import json
@@ -16,13 +19,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The state checked, and where in it the browser looks: central Providence.
+FIPS, ABBR, VIEW = "44", "ri", "13/41.824/-71.413"
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "data" / "build" / "44"
+BUILD = ROOT / "data" / "build" / FIPS
 RAW = ROOT / "data" / "raw"
 
 # Published Rhode Island totals (Census Bureau, P1/P2 total population).
 RACE_TOTALS = {"2000": 1_048_319, "2010": 1_052_567, "2020": 1_097_379}
 STABILITY_FLOOR = 0.70
+EXACT_CEILING_FLOOR = 0.99  # in unchanged blocks, placement keeps 99.93% of what could stay (design.md)
 MAX_TILE_BYTES = 500_000  # a tile a browser can fetch and draw quickly; the build's dot caps aim below it
 MIN_DELTA_E = 20.0  # CIEDE2000 between any two race colours
 
@@ -74,15 +80,18 @@ def check_layer_common(layer, expected_totals):
 def check_race():
     m = check_layer_common("race_ethnicity", RACE_TOTALS)
     s = m["stability"]["2010->2020"]
-    need(s["share_same"] >= STABILITY_FLOOR, f"stability 2010->2020 is {s['share_same']:.3f}, floor {STABILITY_FLOOR}")
+    need((s["share_same"] or 0) >= STABILITY_FLOOR, f"stability 2010->2020 is {s['share_same']}, floor {STABILITY_FLOOR}")
     need("unchanged_blocks" in s and "changed_blocks" in s, "stability lacks the changed/unchanged block split")
-    return f"stability 2010->2020 {s['share_same']:.3f}"
+    exact = s["unchanged_blocks"]["share_of_exact_ceiling"]
+    need((exact or 0) >= EXACT_CEILING_FLOOR,
+         f"in unchanged blocks, placement keeps {exact} of the exact ceiling, floor {EXACT_CEILING_FLOOR}")
+    return f"stability 2010->2020 {s['share_same']:.3f}; {exact:.4f} of the exact ceiling in unchanged blocks"
 
 
 def lodes_totals():
     """Sum C000 (all jobs) straight from the raw LODES WAC files."""
     out = {}
-    for p in sorted((RAW / "lodes").rglob("ri_wac_S000_JT00_*.csv.gz")):
+    for p in sorted((RAW / "lodes").rglob(f"{ABBR}_wac_S000_JT00_*.csv.gz")):
         year = p.name.split("_")[-1][:4]
         with gzip.open(p, "rt") as fh:
             out[year] = sum(int(r["C000"]) for r in csv.DictReader(fh))
@@ -110,7 +119,7 @@ def acs_totals():
             head = next(rows)
             gi, ei = head.index("GEO_ID"), head.index("B19001_E001")
             for r in rows:
-                if r[gi].startswith("1500000US44"):
+                if r[gi].startswith(f"1500000US{FIPS}"):
                     total += int(r[ei])
         out[vintage] = total
     need(out, "no raw ACS B19001 files under data/raw/acs")
@@ -189,7 +198,7 @@ def check_viewer():
     with served() as base, chrome() as browser:
         for layer in layers:
             for t in ("0", "1"):
-                page, errors = open_viewer(browser, f"{base}/viewer/?layer={layer}&t={t}#13/41.824/-71.413")
+                page, errors = open_viewer(browser, f"{base}/viewer/?layer={layer}&t={t}#{VIEW}")
                 val = page.evaluate(PRESENT_EXPR)
                 page.screenshot(path=str(shots / f"{layer}-t{t}.png"))
                 page.close()
@@ -211,6 +220,7 @@ def check_tests():
     tail = (r.stdout.strip().splitlines() or ["no output"])[-1]
     need(r.returncode == 0, f"pytest: {tail}")
     need("passed" in tail, f"pytest ran no tests: {tail}")
+    need("skipped" not in tail, f"pytest skipped tests that need downloaded data; run `make fetch`: {tail}")
     return tail
 
 
@@ -219,11 +229,9 @@ CHECKS = {"tests": check_tests, "race_ethnicity": check_race, "jobs_by_sector": 
 
 
 def main(argv):
-    only = [argv[i + 1] for i, a in enumerate(argv) if a == "--only"]
-    for o in only:
-        if o not in CHECKS:
-            print(f"unknown check {o}; choose from {', '.join(CHECKS)}")
-            return 2
+    p = argparse.ArgumentParser(description="Acceptance gate for the Rhode Island build.")
+    p.add_argument("--only", action="append", choices=list(CHECKS), default=[], help="run only this check (repeatable)")
+    only = p.parse_args(argv).only
     failed = False
     for name, fn in CHECKS.items():
         if only and name not in only:
