@@ -1,5 +1,5 @@
 [project]
-name = "dotmap"
+name = "census-dotmap"
 version = "0.1.0"
 description = "One dot per person (or household, or job), placed stably across census years, served as static tiles."
 requires-python = ">=3.12"
