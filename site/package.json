@@ -1,12 +1,26 @@
 {
   "name": "dotmap-site",
   "private": true,
-  "description": "Deploys the viewer and serves the published build (see wrangler.jsonc).",
+  "type": "module",
+  "description": "The viewer and the Worker that serves it with the published build (see wrangler.jsonc).",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "contract": "node scripts/contract.mjs",
+    "typecheck": "tsc -p viewer && tsc -p worker",
+    "build": "vite build",
+    "dev": "vite build && wrangler dev --local --persist-to .wrangler/state",
+    "deploy": "vite build && wrangler deploy"
+  },
+  "dependencies": {
+    "@picocss/pico": "2.1.1",
+    "ajv": "8.20.0",
+    "maplibre-gl": "6.20.0",
+    "pmtiles": "4.5.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261129.1",
+    "json-schema-to-typescript": "16.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
     "wrangler": "4.169.1"
   }
 }

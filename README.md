@@ -23,7 +23,7 @@ Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), [Tippecanoe](https
 ```bash
 make fetch          # download census, LODES, ACS and building-footprint files into data/raw (about 500 MB; a build adds about 200 MB of cache)
 make build          # place dots and build data/build/<state>/<layer>/{dots.pmtiles,manifest.json}
-make serve          # serve the repo with byte-range support at http://127.0.0.1:8791/viewer/
+make serve          # run the site locally (viewer and Worker) on the build, at http://127.0.0.1:8787/
 make test           # unit tests
 make accept         # the acceptance gate (Rhode Island): totals, stability, tile sizes, palette, browser render
 ```
@@ -32,14 +32,14 @@ make accept         # the acceptance gate (Rhode Island): totals, stability, til
 
 ## View it
 
-Open `http://127.0.0.1:8791/viewer/` after `make serve`; with no view in the address, the map fits the state. The address keeps the layer, the time position and the highlighted group, for example `?layer=jobs_by_sector&t=0.5&focus=health#13/41.82/-71.41`.
+Open `http://127.0.0.1:8787/` after `make serve` (it needs Node 24 and runs the same Worker as dotmap.org); with no view in the address, the map fits the state. The address keeps the layer, the time position and the highlighted group, for example `?layer=jobs_by_sector&t=0.5&focus=health#13/41.82/-71.41`.
 
 ## Publish it
 
 The site is a Cloudflare Worker on dotmap.org (`site/`): it serves the viewer and reads each state's build from a private R2 bucket at the same paths the local server uses.
 
 - `make publish STATE=44` uploads a state's tiles, manifests and layer index (after `cd site && npx wrangler login`).
-- Changes to `viewer/` or `site/` deploy when they reach `main`, through the Deploy workflow; `make deploy` does the same by hand.
+- Changes to `site/` deploy when they reach `main`, through the Deploy workflow; `make deploy` does the same by hand.
 
 ## Repository layout
 
@@ -47,8 +47,8 @@ The site is a Cloudflare Worker on dotmap.org (`site/`): it serves the viewer an
 |---|---|
 | `dotmap/` | the pipeline, in the order a build runs: `registry/` (layers), `adapters/` (one per source), `tiger` (census geometry), `counts`, `regions` (building footprints), `field` and `place` (the shared random field), `dots` (placing a layer, tract by tract), `tiles`, `stability`, `build`, `cli`; plus `data` (folders and downloads) and `mercator` |
 | `dotmap/registry/` | one JSON file per layer: unit, periods, adapter, categories, colours, notes |
-| `viewer/` | the static map viewer (MapLibre GL JS and PMTiles) |
-| `site/` | the Cloudflare Worker that serves the viewer and the published build |
+| `dotmap/contract/` | the build contract: one JSON Schema for every manifest and layer index; the pipeline validates against it and the site's types and checks are generated from it |
+| `site/` | the site, in strict TypeScript: `viewer/` (MapLibre, Pico CSS, built by Vite) and `worker/` (the Cloudflare Worker that serves the viewer and each tile from the published build) |
 | `scripts/` | the acceptance gate, the local server, publishing, the frame-rate and merge checks |
 | `tests/` | unit tests; tests that need downloaded data skip without it |
 | `docs/` | design, decisions, cost model, data sources, performance, research |
