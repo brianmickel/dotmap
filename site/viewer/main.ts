@@ -241,7 +241,9 @@ async function loadLayer(id: string): Promise<void> {
   }
   map.addLayer({
     id: "dots", type: "circle", source: "dots", "source-layer": "dots",
-    paint: { "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 4, 0.3, 8, 0.5, 12, 1, 14, 2, 16, 3.5] },
+    // Below full zoom each tile keeps a capped sample of dots, so dots stay about a pixel wide at low
+    // zooms (else a whole-country view looks empty) and grow once every dot is drawn.
+    paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 0.9, 6, 1, 10, 1.1, 12, 1.3, 14, 2, 16, 3.5] },
   });
   ui.layer.value = id;
   ui.play.disabled = ui.time.disabled = false;
