@@ -7,9 +7,8 @@ person becomes one dot. Block records are summary level 750 in all three years.
 
 import io
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass
-
-import numpy as np
 
 from .. import tiger
 from ..counts import Counts
@@ -63,27 +62,37 @@ def fetch(st: State, year: str) -> None:
     tiger.fetch_blocks(st, year)
 
 
-def _member(zip_path, suffix: str) -> io.TextIOWrapper:
-    z = zipfile.ZipFile(zip_path)
-    names = [n for n in z.namelist() if n.lower().endswith(suffix)]
-    if len(names) != 1:
-        raise ValueError(f"{zip_path}: expected one member ending {suffix}, found {names}")
-    return io.TextIOWrapper(z.open(names[0]), encoding="latin-1")
+def available(st: State, year: str) -> bool:
+    return True  # every state, every year
+
+
+@contextmanager
+def _member(zip_path, suffix: str):
+    """The one text member of a zip whose name ends with suffix, closed with the zip on exit."""
+    with zipfile.ZipFile(zip_path) as z:
+        names = [n for n in z.namelist() if n.lower().endswith(suffix)]
+        if len(names) != 1:
+            raise ValueError(f"{zip_path}: expected one member ending {suffix}, found {names}")
+        with z.open(names[0]) as raw:
+            yield io.TextIOWrapper(raw, encoding="latin-1")
 
 
 def _block_logrecs(st: State, year: str) -> dict[str, str]:
     """LOGRECNO -> 15-digit block GEOID for every block record."""
     y = YEARS[year]
     out = {}
-    for line in _member(_file(st, year, y.geo_file), y.geo_member):
-        if y.geo_slices is None:  # 2020: pipe-delimited
-            f = line.split("|")
-            if f[2] == BLOCK_SUMLEV:
-                out[f[7]] = f[9]
-            continue
-        cut = lambda k: line[slice(*y.geo_slices[k])]
-        if cut("sumlev") == BLOCK_SUMLEV:
-            out[cut("logrecno")] = cut("state") + cut("county") + cut("tract") + cut("block")
+    with _member(_file(st, year, y.geo_file), y.geo_member) as lines:
+        for line in lines:
+            if y.geo_slices is None:  # 2020: pipe-delimited
+                f = line.split("|")
+                if f[2] == BLOCK_SUMLEV:
+                    out[f[7]] = f[9]
+                continue
+            cut = lambda k: line[slice(*y.geo_slices[k])]
+            if cut("sumlev") == BLOCK_SUMLEV:
+                out[cut("logrecno")] = cut("state") + cut("county") + cut("tract") + cut("block")
+    if not out:
+        raise ValueError(f"{year}: no block records for state {st.fips} in {_file(st, year, y.geo_file).name}")
     return out
 
 
@@ -92,20 +101,20 @@ def read(layer, st: State, year: str) -> Counts:
     blocks = _block_logrecs(st, year)
     cols = [FIELDS[c] for c in layer.category_ids]
     geo_ids, rows = [], []
-    for line in _member(_file(st, year, y.seg1_file), y.seg1_member):
-        f = line.rstrip("\r\n").split(y.delimiter)
-        gid = blocks.get(f[4])
-        if gid is None:
-            continue
-        cells = [int(f[i]) for i in cols]
-        if sum(cells) != int(f[P2_TOTAL]):
-            raise ValueError(f"{year} block {gid}: P2 categories sum to {sum(cells)}, total is {f[P2_TOTAL]}")
-        geo_ids.append(gid)
-        rows.append(cells)
+    with _member(_file(st, year, y.seg1_file), y.seg1_member) as lines:
+        for line in lines:
+            f = line.rstrip("\r\n").split(y.delimiter)
+            gid = blocks.get(f[4])
+            if gid is None:
+                continue
+            cells = [int(f[i]) for i in cols]
+            if sum(cells) != int(f[P2_TOTAL]):
+                raise ValueError(f"{year} block {gid}: P2 categories sum to {sum(cells)}, total is {f[P2_TOTAL]}")
+            geo_ids.append(gid)
+            rows.append(cells)
     if len(geo_ids) != len(blocks):
         raise ValueError(f"{year}: {len(blocks)} block records in the geo file, {len(geo_ids)} matched in segment 1")
-    return Counts(layer.id, layer.unit, year, f"tabblock{year}", "PL94-171:P2",
-                  layer.category_ids, geo_ids, np.array(rows, dtype=np.int64))
+    return Counts.from_rows(layer, year, f"tabblock{year}", "PL94-171:P2", geo_ids, rows)
 
 
 def geometry(st: State, year: str) -> dict:

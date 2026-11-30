@@ -9,10 +9,8 @@ Bureau's approximation.
 
 import csv
 
-import numpy as np
-
 from .. import tiger
-from ..counts import Counts
+from ..counts import SUPPRESSED, Counts
 from ..data import CENSUS, RAW, download
 from ..states import State
 
@@ -37,6 +35,10 @@ def fetch(st: State, vintage: str) -> None:
     tiger.fetch_blockgroups(st, vintage)
 
 
+def available(st: State, vintage: str) -> bool:
+    return True  # the summary files are national
+
+
 def read(layer, st: State, vintage: str) -> Counts:
     groups = [GROUPS[c] for c in layer.category_ids]
     prefix = BLOCK_GROUP + st.fips
@@ -49,7 +51,10 @@ def read(layer, st: State, vintage: str) -> Counts:
             if not r[0].startswith(prefix):
                 continue
             cells_e = [sum(int(r[col("E", n)]) for n in g) for g in groups]
-            cells_m = [round(sum(int(r[col("M", n)]) ** 2 for n in g) ** 0.5) for g in groups]
+            # A negative margin is a Census Bureau annotation code (such as -555555), not a margin;
+            # a band containing one has no computable margin, so it is stored as suppressed.
+            margins = [[int(r[col("M", n)]) for n in g] for g in groups]
+            cells_m = [round(sum(m * m for m in ms) ** 0.5) if min(ms) >= 0 else SUPPRESSED for ms in margins]
             total = int(r[col("E", 1)])
             if sum(cells_e) != total:
                 raise ValueError(f"{vintage} {r[0]}: bands sum to {sum(cells_e)}, total is {total}")
@@ -58,8 +63,7 @@ def read(layer, st: State, vintage: str) -> Counts:
             moe.append(cells_m)
     if not geo_ids:
         raise ValueError(f"no block groups for state {st.fips} in {table_file(vintage).name}")
-    return Counts(layer.id, layer.unit, vintage, f"bg{vintage}", f"ACS5:{vintage}:{TABLE}",
-                  layer.category_ids, geo_ids, np.array(est, dtype=np.int64), np.array(moe, dtype=np.int64))
+    return Counts.from_rows(layer, vintage, f"bg{vintage}", f"ACS5:{vintage}:{TABLE}", geo_ids, est, moe)
 
 
 def geometry(st: State, vintage: str) -> dict:

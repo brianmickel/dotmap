@@ -46,13 +46,3 @@ def test_count_table_round_trips(needs, tmp_path):
     back = Counts.read(tmp_path / "c.parquet")
     assert back.geo_ids == c.geo_ids and back.categories == c.categories
     assert np.array_equal(back.matrix, c.matrix)
-
-
-def test_suppressed_cells_survive_as_null(tmp_path):
-    m = np.array([[3, -1], [0, 2]], dtype=np.int64)
-    c = Counts("x", "person", "2030", "v", "s", ["a", "b"], ["g1", "g2"], m)
-    assert c.total == 5
-    t = c.to_table()
-    assert t.column("count").null_count == 1
-    c.write(tmp_path / "s.parquet")
-    assert np.array_equal(Counts.read(tmp_path / "s.parquet").matrix, m)

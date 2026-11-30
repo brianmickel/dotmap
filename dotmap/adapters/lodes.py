@@ -7,11 +7,9 @@ sum to all jobs (C000), so grouping them keeps categories mutually exclusive and
 import csv
 import gzip
 
-import numpy as np
-
 from .. import tiger
 from ..counts import Counts
-from ..data import RAW, download
+from ..data import RAW, NotPublished, download
 from ..states import State
 
 URL = "https://lehd.ces.census.gov/data/lodes/LODES8"
@@ -32,24 +30,40 @@ def wac_file(st: State, year: str):
     return RAW / "lodes" / "LODES8" / a / "wac" / f"{a}_wac_S000_JT00_{year}.csv.gz"
 
 
+def _not_published(st: State, year: str):
+    """A marker left by fetch: LODES has no file for this state and year (some states skip years)."""
+    return wac_file(st, year).with_suffix(".not-published")
+
+
 def fetch(st: State, year: str) -> None:
     p = wac_file(st, year)
-    download(f"{URL}/{st.abbr.lower()}/wac/{p.name}", p)
+    try:
+        download(f"{URL}/{st.abbr.lower()}/wac/{p.name}", p)
+    except NotPublished:
+        _not_published(st, year).parent.mkdir(parents=True, exist_ok=True)
+        _not_published(st, year).touch()
+        print(f"LODES publishes no {year} file for {st.abbr}; that year is left out", flush=True)
     tiger.fetch_blocks(st, "2020")
+
+
+def available(st: State, year: str) -> bool:
+    return not _not_published(st, year).exists()
 
 
 def read(layer, st: State, year: str) -> Counts:
     groups = [GROUPS[c] for c in layer.category_ids]
     geo_ids, rows = [], []
-    with gzip.open(wac_file(st, year), "rt") as fh:
+    path = wac_file(st, year)
+    with gzip.open(path, "rt") as fh:
         for r in csv.DictReader(fh):
             cells = [sum(int(r[c]) for c in cols) for cols in groups]
             if sum(cells) != int(r["C000"]):
                 raise ValueError(f"{year} block {r['w_geocode']}: sectors sum to {sum(cells)}, C000 is {r['C000']}")
             geo_ids.append(r["w_geocode"])
             rows.append(cells)
-    return Counts(layer.id, layer.unit, year, "tabblock2020", "LODES8:WAC:S000:JT00",
-                  layer.category_ids, geo_ids, np.array(rows, dtype=np.int64))
+    if not geo_ids:
+        raise ValueError(f"no blocks in {path.name}")
+    return Counts.from_rows(layer, year, "tabblock2020", "LODES8:WAC:S000:JT00", geo_ids, rows)
 
 
 def geometry(st: State, year: str) -> dict:
