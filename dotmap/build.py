@@ -143,6 +143,11 @@ def _sum_periods(per_state: list[dict]) -> dict:
             "geo_vintage": first["geo_vintage"], "source": first["source"], "by_category": by_category}
 
 
+# Where the map opens for areas whose bounds cross the 180th meridian (the Aleutians), which would
+# otherwise open on the whole globe: the lower 48 states, and mainland Alaska.
+HOME = {"us": [-125.0, 24.5, -66.9, 49.4], "02": [-170.0, 51.0, -130.0, 71.5]}
+
+
 def publish_layer(area: str, layer_id: str, table: pa.Table, placed: dict, workers: int, log=print) -> Path:
     """Tile the dots and write the manifest and the area's index.
 
@@ -159,7 +164,7 @@ def publish_layer(area: str, layer_id: str, table: pa.Table, placed: dict, worke
         "area": area, "period_span": layer.period_span, "periods": placed["periods"],
         "categories": layer.categories_json(), "notes": list(layer.notes), "attribution": placed["attribution"],
         "distinct_dots": table.num_rows, "stability": placed["stability"],
-        "tiles": {"archive": archive.name, **tile_facts},
+        "tiles": {"archive": archive.name, **tile_facts}, "home": HOME.get(area, tile_facts["bounds"]),
         "moe_recorded": any(p.get("moe_recorded") for p in placed["periods"]),
         "build": {**placed["build"], "tile_seconds": round(time.time() - t, 1),
                   "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
