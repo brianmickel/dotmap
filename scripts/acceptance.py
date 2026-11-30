@@ -46,16 +46,17 @@ def load_manifest(layer):
     p = BUILD / layer / "manifest.json"
     need(p.exists(), f"missing {p.relative_to(ROOT)}")
     m = json.loads(p.read_text())
-    need((BUILD / layer / "dots.pmtiles").exists(), f"missing dots.pmtiles for {layer}")
+    archive = BUILD / layer / m["tiles"]["archive"]
+    need(archive.exists(), f"missing {archive.relative_to(ROOT)}, which the manifest names")
     return m
 
 
-def largest_tile(layer, full_zoom):
+def largest_tile(layer, archive, full_zoom):
     """The largest tile at any zoom; also checks that full-detail tiles exist."""
     from pmtiles.reader import MmapSource, Reader, all_tiles
 
     biggest, at_full = 0, 0
-    with open(BUILD / layer / "dots.pmtiles", "rb") as f:
+    with open(BUILD / layer / archive, "rb") as f:
         r = Reader(MmapSource(f))
         for (z, _, _), data in all_tiles(r.get_bytes):
             biggest = max(biggest, len(data))
@@ -72,7 +73,7 @@ def check_layer_common(layer, expected_totals):
         want = expected_totals[p["id"]]
         need(p["count_total"] == want, f"{layer} {p['id']}: count table total {p['count_total']:,}, source says {want:,}")
         need(p["dots"] == want, f"{layer} {p['id']}: {p['dots']:,} dots for {want:,} units")
-    big = largest_tile(layer, m["tiles"]["maxzoom"])
+    big = largest_tile(layer, m["tiles"]["archive"], m["tiles"]["maxzoom"])
     need(big < MAX_TILE_BYTES, f"{layer}: largest tile is {big:,} bytes, over {MAX_TILE_BYTES:,}")
     return m
 
@@ -198,7 +199,7 @@ def check_viewer():
     with served() as base, chrome() as browser:
         for layer in layers:
             for t in ("0", "1"):
-                page, errors = open_viewer(browser, f"{base}/viewer/?layer={layer}&t={t}#{VIEW}")
+                page, errors = open_viewer(browser, f"{base}/?layer={layer}&t={t}#{VIEW}")
                 val = page.evaluate(PRESENT_EXPR)
                 page.screenshot(path=str(shots / f"{layer}-t{t}.png"))
                 page.close()

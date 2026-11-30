@@ -1,6 +1,0 @@
-# Response headers for the viewer on Cloudflare (Workers static assets read this file; it is not served).
-/*
-  Content-Security-Policy: default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://unpkg.com https://tiles.openfreemap.org; worker-src 'self' blob: https://unpkg.com; child-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
