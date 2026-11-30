@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import contract, registry, stability, tiles
@@ -21,7 +22,7 @@ from .counts import Counts
 from .data import BUILD
 from .dots import SEED, PeriodDots, merge, place_layer
 from .field import CELL
-from .states import State
+from .states import STATES, State
 
 Z_90 = 1.645  # ACS margins of error are at 90% confidence: standard error = margin / 1.645
 CENSUS = "U.S. Census Bureau"
@@ -57,14 +58,13 @@ def period_facts(bit: int, counts: Counts, dots: PeriodDots) -> dict:
             **moe_summary(counts)}
 
 
-def build_layer(st: State, layer_id: str, use_buildings: bool = True, workers: int = 1, log=print) -> Path:
-    """Build one layer; `workers` processes place counties and tile zoom-8 tiles in parallel.
+def place_state(st: State, layer_id: str, use_buildings: bool = True, workers: int = 1, log=print) -> pa.Table:
+    """Count and place one layer for one state; writes counts/, dots.parquet and placed.json.
 
-    Periods the source does not publish for this state (some LODES years) are left out and logged.
-    The tiles are written before dots.parquet and the manifest, so a failed build leaves the
-    previous build's files consistent with each other.
+    placed.json holds the placement facts (periods, stability, how it ran) that a manifest repeats;
+    the national build reads it from every state. Periods the source does not publish for this
+    state (some LODES years) are left out and logged.
     """
-    tiles.require_tools()
     layer = registry.load(layer_id)
     out = BUILD / st.fips / layer.id
     have = [p for p in layer.periods if layer.source.available(st, p)]
@@ -78,32 +78,98 @@ def build_layer(st: State, layer_id: str, use_buildings: bool = True, workers: i
     t = time.time()
     periods = place_layer(st, layer, counts, use_buildings, workers)
     place_seconds = time.time() - t
-    log(f"{layer.id}: placed {len(periods)} periods in {place_seconds:.0f}s with {workers} worker(s)")
-    period_meta = [period_facts(i, c, d) for i, (c, d) in enumerate(zip(counts, periods))]
+    log(f"{layer.id} {st.abbr}: placed {len(periods)} periods in {place_seconds:.0f}s with {workers} worker(s)")
     table = merge(periods)
-    stab = stability.report(st, layer, periods)
-    attribution = f"{CENSUS}; {BUILDINGS}" if use_buildings else CENSUS
-    t = time.time()
-    tile_facts = tiles.build(table, out / "dots.pmtiles", layer.title, attribution, workers)
-    archive = name_by_content(out / "dots.pmtiles")
-    tile_facts = {"archive": archive.name, **tile_facts}
     pq.write_table(table, out / "dots.parquet")
+    write_json(out / "placed.json", {
+        "periods": [period_facts(i, c, d) for i, (c, d) in enumerate(zip(counts, periods))],
+        "stability": stability.report(st, layer, periods),
+        "attribution": f"{CENSUS}; {BUILDINGS}" if use_buildings else CENSUS,
+        "build": {"cell_degrees": CELL, "seed": SEED, "buildings": use_buildings, "workers": workers,
+                  "place_seconds": round(place_seconds, 1)},
+    })
+    return table
+
+
+def build_layer(st: State, layer_id: str, use_buildings: bool = True, workers: int = 1, log=print) -> Path:
+    """Build one layer for one state: place it, then tile it and write its manifest."""
+    tiles.require_tools()
+    table = place_state(st, layer_id, use_buildings, workers, log)
+    placed = json.loads((BUILD / st.fips / layer_id / "placed.json").read_text())
+    return publish_layer(st.fips, layer_id, table, placed, workers, log)
+
+
+def build_national(layer_id: str, workers: int = 1, log=print) -> Path:
+    """Tile one layer for the whole country from every state's placed dots (see place_state).
+
+    Each state is placed on its own; the dots are independent of how the country is split, so the
+    national tiles are the states' dots tiled together. Every state must have the same periods,
+    so each period has the same mask bit everywhere.
+    """
+    tiles.require_tools()
+    placed, tables = [], []
+    for st in sorted(STATES.values(), key=lambda s: s.fips):
+        d = BUILD / st.fips / layer_id
+        if not (d / "placed.json").exists() or not (d / "dots.parquet").exists():
+            raise FileNotFoundError(f"{layer_id}: {st.abbr} is not placed; run `dotmap build --state {st.fips} {layer_id} --place-only`")
+        placed.append((st, json.loads((d / "placed.json").read_text())))
+        tables.append(pq.read_table(d / "dots.parquet"))
+    first = placed[0][1]
+    shape = [(p["id"], p["bit"]) for p in first["periods"]]
+    for st, p in placed:
+        if [(q["id"], q["bit"]) for q in p["periods"]] != shape:
+            raise ValueError(f"{layer_id}: {st.abbr} has periods {[q['id'] for q in p['periods']]}, others have {[i for i, _ in shape]}")
+    table = pa.concat_tables(tables)
+    if len(np.unique(table.column("key").to_numpy())) != table.num_rows:
+        raise ValueError(f"{layer_id}: two states placed a dot with the same key")
+    log(f"{layer_id}: {table.num_rows:,} dots from {len(placed)} states")
+    national = {
+        "periods": [_sum_periods([p["periods"][i] for _, p in placed]) for i in range(len(shape))],
+        "stability": {"by_state": {st.abbr: p["stability"] for st, p in placed}},
+        "attribution": first["attribution"],
+        "build": {**first["build"], "states": len(placed),
+                  "place_seconds": round(sum(p["build"]["place_seconds"] for _, p in placed), 1)},
+    }
+    return publish_layer("us", layer_id, table, national, workers, log)
+
+
+def _sum_periods(per_state: list[dict]) -> dict:
+    """One period's facts for the country: counts summed over states."""
+    total = lambda k: sum(p[k] for p in per_state)
+    by_category = {c: sum(p["by_category"][c] for p in per_state) for c in per_state[0]["by_category"]}
+    first = per_state[0]
+    return {"id": first["id"], "bit": first["bit"], "count_total": total("count_total"), "dots": total("dots"),
+            "areas": total("areas"), "areas_in_buildings": total("areas_in_buildings"),
+            "geo_vintage": first["geo_vintage"], "source": first["source"], "by_category": by_category}
+
+
+def publish_layer(area: str, layer_id: str, table: pa.Table, placed: dict, workers: int, log=print) -> Path:
+    """Tile the dots and write the manifest and the area's index.
+
+    The tiles are written before the manifest, so a failed build leaves the previous build's files
+    consistent with each other; old archives go only once the new manifest no longer names them.
+    """
+    layer = registry.load(layer_id)
+    out = BUILD / area / layer.id
+    t = time.time()
+    tile_facts = tiles.build(table, out / "dots.pmtiles", layer.title, placed["attribution"], workers)
+    archive = name_by_content(out / "dots.pmtiles")
     manifest = {
         "layer": layer.id, "title": layer.title, "unit": layer.unit, "unit_plural": layer.unit_plural,
-        "area": st.fips, "period_span": layer.period_span, "periods": period_meta,
-        "categories": layer.categories_json(), "notes": list(layer.notes), "attribution": attribution,
-        "distinct_dots": table.num_rows, "stability": stab, "tiles": tile_facts,
-        "moe_recorded": any(p.get("moe_recorded") for p in period_meta),
-        "build": {"cell_degrees": CELL, "seed": SEED, "buildings": use_buildings, "workers": workers,
-                  "place_seconds": round(place_seconds, 1), "tile_seconds": round(time.time() - t, 1),
+        "area": area, "period_span": layer.period_span, "periods": placed["periods"],
+        "categories": layer.categories_json(), "notes": list(layer.notes), "attribution": placed["attribution"],
+        "distinct_dots": table.num_rows, "stability": placed["stability"],
+        "tiles": {"archive": archive.name, **tile_facts},
+        "moe_recorded": any(p.get("moe_recorded") for p in placed["periods"]),
+        "build": {**placed["build"], "tile_seconds": round(time.time() - t, 1),
                   "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
     }
     write_json(out / "manifest.json", contract.check("Manifest", manifest))
-    for old in out.glob("dots-*.pmtiles"):  # only once the manifest no longer names them
+    for old in out.glob("dots-*.pmtiles"):
         if old != archive:
             old.unlink()
-    write_index(st)
-    log(f"{layer.id}: {table.num_rows:,} distinct dots, {tile_facts['bytes'] / 1e6:.1f} MB of tiles")
+    write_index(area)
+    log(f"{layer.id} {area}: {table.num_rows:,} distinct dots, {tile_facts['bytes'] / 1e6:.1f} MB of tiles")
     return out
 
 
@@ -118,14 +184,14 @@ def name_by_content(path: Path) -> Path:
     return named
 
 
-def write_index(st: State) -> Path:
-    """data/build/<fips>/index.json: the layers built for the state, for the viewer's layer menu."""
-    root = BUILD / st.fips
+def write_index(area: str) -> Path:
+    """data/build/<area>/index.json: the layers built for the area, for the viewer's layer menu."""
+    root = BUILD / area
     layers = []
     for m in sorted(root.glob("*/manifest.json")):
         d = json.loads(m.read_text())
         layers.append({"id": d["layer"], "title": d["title"], "periods": [p["id"] for p in d["periods"]]})
     layers.sort(key=lambda l: registry.menu_rank(l["id"]))
     path = root / "index.json"
-    write_json(path, contract.check("Index", {"area": st.fips, "layers": layers}))
+    write_json(path, contract.check("Index", {"area": area, "layers": layers}))
     return path
