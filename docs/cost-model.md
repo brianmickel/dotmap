@@ -110,7 +110,7 @@ The build has two slow steps, placement and tiling, and they scale differently.
 ### Placement
 
 - National race layer: 1,170 million dot-years × 96 µs = **31 core-hours** in single-threaded Python.
-- Placement is independent per county, so 10 cores finish in about 3 hours.
+- Placement is independent per area and runs one census tract per job, so 10 cores finish in about 3 hours.
 - Without building masks it runs about 3.4 times faster (61 s against 207 s in Rhode Island), at a cost of 3.5 points of stability.
 
 ### Tile build

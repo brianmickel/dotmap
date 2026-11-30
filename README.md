@@ -18,21 +18,21 @@ Rhode Island is built end to end from public data:
 
 ## Build it
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), [Tippecanoe](https://github.com/felt/tippecanoe) (`brew install tippecanoe`), and Google Chrome for the browser checks.
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), [Tippecanoe](https://github.com/felt/tippecanoe) (`brew install tippecanoe`), and Google Chrome (installed normally; Playwright finds it) for the browser checks.
 
 ```bash
-make fetch          # download census, LODES, ACS and building-footprint files into data/raw (about 900 MB)
-make build          # place dots and build data/build/44/<layer>/{dots.pmtiles,manifest.json}
+make fetch          # download census, LODES, ACS and building-footprint files into data/raw (about 500 MB; a build adds about 200 MB of cache)
+make build          # place dots and build data/build/<state>/<layer>/{dots.pmtiles,manifest.json}
 make serve          # serve the repo with byte-range support at http://127.0.0.1:8791/viewer/
 make test           # unit tests
-make accept         # the acceptance gate: totals, stability, tile limits, palette, browser render
+make accept         # the acceptance gate (Rhode Island): totals, stability, tile sizes, palette, browser render
 ```
 
-`make build STATE=44 LAYERS=race_ethnicity` builds one layer. `uv run dotmap build --state 44 race_ethnicity --workers 6` places and tiles in six processes and gives identical output ([national build](docs/design.md#national-build)).
+`make build LAYERS=race_ethnicity` builds one layer, and `make build STATE=RI WORKERS=6` places and tiles in six processes; the dots and tiles are the same for any number of workers ([national build](docs/design.md#national-build)). `--state` takes a FIPS or postal code. Years a source does not publish for a state (LODES skips some) are left out of that state's layer.
 
 ## View it
 
-Open `http://127.0.0.1:8791/viewer/` after `make serve`. The address keeps the layer, the time position and the highlighted group, for example `?layer=jobs_by_sector&t=0.5&focus=health#13/41.82/-71.41`.
+Open `http://127.0.0.1:8791/viewer/` after `make serve`; with no view in the address, the map fits the state. The address keeps the layer, the time position and the highlighted group, for example `?layer=jobs_by_sector&t=0.5&focus=health#13/41.82/-71.41`.
 
 ## Repository layout
 
