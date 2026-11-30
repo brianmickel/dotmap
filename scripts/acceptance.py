@@ -27,6 +27,8 @@ RAW = ROOT / "data" / "raw"
 
 # Published Rhode Island totals (Census Bureau, P1/P2 total population).
 RACE_TOTALS = {"2000": 1_048_319, "2010": 1_052_567, "2020": 1_097_379}
+# Published resident population of the 50 states and DC (Census Bureau, P1 total population).
+US_TOTALS = {"2000": 281_421_906, "2010": 308_745_538, "2020": 331_449_281}
 STABILITY_FLOOR = 0.70
 EXACT_CEILING_FLOOR = 0.99  # in unchanged blocks, placement keeps 99.93% of what could stay (design.md)
 MAX_TILE_BYTES = 500_000  # a tile a browser can fetch and draw quickly; the build's dot caps aim below it
@@ -225,17 +227,33 @@ def check_tests():
     return tail
 
 
+def check_national():
+    p = ROOT / "data" / "build" / "us" / "race_ethnicity" / "manifest.json"
+    need(p.exists(), "no national race build; run `uv run python scripts/national.py race_ethnicity`")
+    m = json.loads(p.read_text())
+    need(m["build"].get("states") == 51, f"the national build has {m['build'].get('states')} states and DC, not 51")
+    for period in m["periods"]:
+        want = US_TOTALS[period["id"]]
+        need(period["count_total"] == want, f"national {period['id']}: count total {period['count_total']:,}, published {want:,}")
+        need(period["dots"] == want, f"national {period['id']}: {period['dots']:,} dots for {want:,} people")
+    big = max(z["largest"] for z in m["tiles"]["per_zoom"].values())
+    need(big < MAX_TILE_BYTES, f"national: largest tile is {big:,} bytes, over {MAX_TILE_BYTES:,}")
+    return f"{m['distinct_dots']:,} distinct dots; totals match for {', '.join(p['id'] for p in m['periods'])}; largest tile {big:,} bytes"
+
+
 CHECKS = {"tests": check_tests, "race_ethnicity": check_race, "jobs_by_sector": check_jobs,
           "household_income": check_income, "viewer": check_viewer}
+OPTIONAL = {"national": check_national}  # run only when named with --only
 
 
 def main(argv):
-    p = argparse.ArgumentParser(description="Acceptance gate for the Rhode Island build.")
-    p.add_argument("--only", action="append", choices=list(CHECKS), default=[], help="run only this check (repeatable)")
+    p = argparse.ArgumentParser(description="Acceptance gate for the Rhode Island build (and, by name, the national one).")
+    p.add_argument("--only", action="append", choices=[*CHECKS, *OPTIONAL], default=[],
+                   help="run only this check (repeatable); national runs only when named")
     only = p.parse_args(argv).only
     failed = False
-    for name, fn in CHECKS.items():
-        if only and name not in only:
+    for name, fn in {**CHECKS, **OPTIONAL}.items():
+        if (only and name not in only) or (not only and name in OPTIONAL):
             continue
         try:
             print(f"PASS {name}: {fn()}")
