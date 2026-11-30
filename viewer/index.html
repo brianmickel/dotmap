@@ -9,6 +9,7 @@
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 </head>
 <body>
+<h1 class="visually-hidden">Dotmap</h1>
 <div id="map" role="region" aria-label="Dot map"></div>
 <aside id="panel" aria-label="Map controls">
   <p id="error" role="alert" hidden></p>
@@ -16,10 +17,10 @@
     <select id="layer"></select>
   </label>
   <div id="period-row">
-    <output id="period" aria-live="polite"></output>
-    <button id="play" type="button">Play</button>
+    <output id="period"></output>
+    <button id="play" type="button" disabled>Play</button>
   </div>
-  <input id="time" type="range" min="0" max="1000" value="0" aria-label="Time">
+  <input id="time" type="range" min="0" max="1000" value="0" aria-label="Period" disabled>
   <div id="ticks" aria-hidden="true"></div>
   <p id="unit-line"></p>
   <ul id="legend" aria-label="Legend: select a group to highlight it"></ul>

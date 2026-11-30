@@ -11,7 +11,11 @@ select { padding: 4px; font-weight: 400; }
 #period { font-size: 22px; font-weight: 600; }
 #play { min-width: 64px; }
 #time { width: 100%; margin: 8px 0 0; }
-#ticks { display: flex; justify-content: space-between; font-size: 11px; color: #5c5c5c; }
+#ticks { position: relative; height: 16px; margin: 0 8px; font-size: 11px; color: #5c5c5c; }
+#ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+#ticks span:first-child { transform: translateX(-8px); }
+#ticks span:last-child:not(:first-child) { transform: translateX(calc(-100% + 8px)); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #unit-line { color: #5c5c5c; margin: 8px 0 4px; }
 #legend { list-style: none; padding: 0; margin: 0; }
 #legend li button {
@@ -30,5 +34,8 @@ select { padding: 4px; font-weight: 400; }
 #error { color: #8a1c1c; margin: 0 0 8px; }
 #about ul { padding-left: 18px; margin: 6px 0 0; }
 @media (max-width: 600px) {
-  #panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 45%; border-radius: 6px 6px 0 0; }
+  /* A bottom sheet of fixed height, with the map's bottom controls (attribution) lifted above it. */
+  #panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; height: 45%; max-height: none;
+           box-sizing: border-box; border-radius: 6px 6px 0 0; }
+  .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { bottom: 45%; }
 }
