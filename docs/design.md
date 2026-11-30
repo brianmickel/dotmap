@@ -204,7 +204,7 @@ The viewer (`site/viewer/`) is MapLibre GL JS 6 in strict TypeScript, styled wit
 ### Hosting
 
 - One PMTiles file per layer in a private Cloudflare R2 bucket. A Worker on dotmap.org (`site/`) serves the viewer as static assets and passes the viewer's byte-range reads to R2 at the same paths as the local build, so the viewer needs no configuration.
-- R2 has no egress fees. Static assets are free; each tile read is one Worker request and one R2 read. The Workers free plan allows 100,000 requests a day, roughly 1,000 to 2,000 map visits; past that, the $5 a month plan, or a public bucket on a tiles subdomain with edge caching (the viewer would then read tiles from that origin).
+- R2 has no egress fees. Static assets are free; each tile is one Worker request, and an R2 read only on an edge-cache miss. The site runs on the Workers Paid plan (chosen 2026-11-30): $5 a month for 10 million requests, then $0.30 a million, because the free plan's 100,000 requests a day is roughly 1,000 to 2,000 map visits. A public bucket on a tiles subdomain would cost nothing but expose every file in it, and was turned down.
 - The viewer is a static page.
 - No Mapbox: it bills per map load.
 
