@@ -52,9 +52,9 @@ def summarise(frames):
 def main():
     headed = "--headed" in sys.argv
     results = []
-    with served() as base, chrome(headless=not headed) as browser:
+    with served("44") as base, chrome(headless=not headed) as browser:
         for layer, zoom, lat, lon in CASES:
-            page, _ = open_viewer(browser, f"{base}/?layer={layer}&t=0#{zoom}/{lat}/{lon}")
+            page, _ = open_viewer(browser, f"{base}/?area=44&layer={layer}&t=0#{zoom}/{lat}/{lon}")
             loaded = page.evaluate("window.dotmap.layer")
             if loaded != layer:
                 raise RuntimeError(f"asked for {layer}, viewer loaded {loaded}; rebuild the layer index")

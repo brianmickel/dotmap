@@ -198,10 +198,10 @@ def check_viewer():
     shots = ROOT / "data" / "acceptance"
     shots.mkdir(parents=True, exist_ok=True)
     results = []
-    with served() as base, chrome() as browser:
+    with served(FIPS) as base, chrome() as browser:
         for layer in layers:
             for t in ("0", "1"):
-                page, errors = open_viewer(browser, f"{base}/?layer={layer}&t={t}#{VIEW}")
+                page, errors = open_viewer(browser, f"{base}/?area={FIPS}&layer={layer}&t={t}#{VIEW}")
                 val = page.evaluate(PRESENT_EXPR)
                 page.screenshot(path=str(shots / f"{layer}-t{t}.png"))
                 page.close()

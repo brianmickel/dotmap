@@ -12,7 +12,7 @@ import type { Manifest, Period } from "../src/contract";
 import { parseIndex, parseManifest } from "../src/parse";
 
 const params = new URLSearchParams(location.search);
-const DEFAULT_AREA = "44";  // the area the map shows when the address names none
+const DEFAULT_AREA = "us";  // the area the map shows when the address names none (?area=44 for Rhode Island)
 const AREA = params.get("area") ?? DEFAULT_AREA;
 const BASE_OPACITY = 0.85;
 const DIMMED = "#bdbdbd";
