@@ -51,7 +51,8 @@ def r2_s3() -> tuple[str, dict]:
     env = {**os.environ, "AWS_ACCESS_KEY_ID": values["AWS_ACCESS_KEY_ID"],
            "AWS_SECRET_ACCESS_KEY": values["AWS_SECRET_ACCESS_KEY"], "AWS_DEFAULT_REGION": "auto",
            "AWS_REQUEST_CHECKSUM_CALCULATION": "when_required",  # R2 does not take every default checksum
-           "AWS_RESPONSE_CHECKSUM_VALIDATION": "when_required"}
+           "AWS_RESPONSE_CHECKSUM_VALIDATION": "when_required",
+           "AWS_CONFIG_FILE": str(ROOT / "scripts" / "r2-aws.cfg"), "AWS_MAX_ATTEMPTS": "10"}
     return f"https://{values['account']}.r2.cloudflarestorage.com", env
 
 
