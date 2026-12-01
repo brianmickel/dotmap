@@ -22,13 +22,12 @@ accept:
 # The site as dotmap.org runs it (viewer and Worker), on the local build. Needs Node 24.
 serve:
 	cd site && npm ci --ignore-scripts --no-audit --no-fund --silent && npm run -s build
-	uv run python scripts/publish.py --state $(STATE) --local
+	uv run python scripts/publish.py --area $(STATE) --local
 	cd site && npx wrangler dev --local --persist-to .wrangler/state --port 8787
 
-# Upload a state's build to the site's bucket (needs `npx wrangler login` in site/).
+# Upload a build (STATE=44, or STATE=us for the country) to the site's bucket; needs the R2 token files publish.py names.
 publish:
-	cd site && npm ci --ignore-scripts --no-audit --no-fund --silent
-	uv run python scripts/publish.py --state $(STATE)
+	uv run python scripts/publish.py --area $(STATE)
 
 # Deploy the viewer and the Worker to dotmap.org by hand; pushes to main deploy through GitHub Actions.
 deploy:

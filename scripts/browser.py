@@ -25,7 +25,7 @@ def served(state: str = "44"):
     state's build from a local bucket. Yields the base URL."""
     site = ROOT / "site"
     subprocess.run(["npm", "run", "-s", "build"], cwd=site, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([sys.executable, str(ROOT / "scripts" / "publish.py"), "--state", state, "--local"],
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "publish.py"), "--area", state, "--local"],
                    check=True, stdout=subprocess.DEVNULL)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

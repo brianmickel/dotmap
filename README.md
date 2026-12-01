@@ -42,7 +42,7 @@ Open `http://127.0.0.1:8787/` after `make serve` (it needs Node 24 and runs the 
 
 The site is a Cloudflare Worker on dotmap.org (`site/`): it serves the viewer and reads each state's build from a private R2 bucket at the same paths the local server uses.
 
-- `make publish STATE=44` uploads a state's tiles, manifests and layer index (after `cd site && npx wrangler login`).
+- `make publish STATE=44` uploads a state's tiles, manifests and layer index (`STATE=us` for the country) through R2's S3 API with the AWS CLI. It needs an R2 API token (Object Read & Write on the dotmap-build bucket) and the account ID in git-ignored files: `data/r2-access-key-id`, `data/r2-secret-access-key` and `data/cloudflare-account-id`.
 - Changes to `site/` deploy when they reach `main`, through the Deploy workflow; `make deploy` does the same by hand.
 
 ## Repository layout
